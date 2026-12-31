@@ -31,8 +31,8 @@ class CombinedAccountsTest(unittest.TestCase):
         self.assertEqual(len(identity), 32)
         self.assertEqual(len({group[0]['expiresAt'] for group in rows.values()}), 1)
         self.assertEqual(len({group[0].get('uuid', group[0].get('password')) for group in rows.values()}), 4)
-        self.assertEqual([c.args[0] for c in calls], [['systemctl', 'restart', 'hexporn-xray.service'],
-                                                   ['systemctl', 'is-active', '--quiet', 'hexporn-xray.service']])
+        self.assertEqual([c.args[0] for c in calls], [['systemctl', 'restart', 'hometunnel-xray.service'],
+                                                   ['systemctl', 'is-active', '--quiet', 'hometunnel-xray.service']])
         output = x.combined_links(SETTINGS, users, 'all123')
         uris = [line for line in output.splitlines() if line.startswith(('vless://', 'vmess://', 'trojan://', 'ss://'))]
         for scheme, count in (('vless', 5), ('vmess', 3), ('trojan', 2), ('ss', 1)):

@@ -180,7 +180,7 @@ class DnsttSshTest(unittest.TestCase):
             (keys / 'server.key').write_text('private stays private')
             binary, unit, record = fixture / 'engine', fixture / 'production.service', fixture / 'backend.json'
             binary.write_bytes(b'previous engine')
-            original = ('[Service]\nExecStart=/etc/slowdns/sldns-server -mtu ${HEXPORN_SLOWDNS_MTU} '
+            original = ('[Service]\nExecStart=/etc/slowdns/sldns-server -mtu ${HOMETUNNEL_SLOWDNS_MTU} '
                         '-udp 192.0.2.1:53 -privkey-file /etc/slowdns/server.key ns.example.org 127.0.0.1:22\n')
             unit.write_text(original)
             record.write_text('previous backend')

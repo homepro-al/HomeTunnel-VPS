@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Migration only: remove exact rules created by previous Hexporn releases.
+# Migration only: remove exact rules created by previous HomeTunnel releases.
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 [[ $EUID -eq 0 ]] || exit 1

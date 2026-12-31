@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 routes="$state_dir/routes.json"
 runtime="$state_dir/runtime.env"
 cert_file="${V6_CERT_FILE:-}"
@@ -113,14 +113,14 @@ EOF
 chmod 600 "$state_dir/haproxy-443.cfg" "$state_dir/nginx-main-tls.conf" "$state_dir/nginx-plain.conf" "$state_dir/nginx-ssh-only.conf"
 cat > "$state_dir/tlsmux.service" <<EOF
 [Unit]
-Description=Hexporn v6 TLS multiplexer
+Description=HomeTunnel v6 TLS multiplexer
 After=network.target
 
 [Service]
-Environment="HEXPORN_TLS_SILENT_TIMEOUT=250ms"
-Environment="HEXPORN_TLS_LOG_TIMING=false"
-EnvironmentFile=-/etc/hexporn-v6/tlsmux.env
-ExecStart=/usr/local/libexec/hexporn-v6-tlsmux -listen 127.0.0.1:9443 -cert $cert_file -key $key_file -ssh-target 127.0.0.1:143 -http1-target 127.0.0.1:3102 -h2-target 127.0.0.1:9080 -silent-timeout \${HEXPORN_TLS_SILENT_TIMEOUT} -identify-timeout 15s -connect-timeout 5s -log-timing=\${HEXPORN_TLS_LOG_TIMING}
+Environment="HOMETUNNEL_TLS_SILENT_TIMEOUT=250ms"
+Environment="HOMETUNNEL_TLS_LOG_TIMING=false"
+EnvironmentFile=-/etc/hometunnel-v6/tlsmux.env
+ExecStart=/usr/local/libexec/hometunnel-v6-tlsmux -listen 127.0.0.1:9443 -cert $cert_file -key $key_file -ssh-target 127.0.0.1:143 -http1-target 127.0.0.1:3102 -h2-target 127.0.0.1:9080 -silent-timeout \${HOMETUNNEL_TLS_SILENT_TIMEOUT} -identify-timeout 15s -connect-timeout 5s -log-timing=\${HOMETUNNEL_TLS_LOG_TIMING}
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true
@@ -130,11 +130,11 @@ WantedBy=multi-user.target
 EOF
 cat > "$state_dir/payloadgate.service" <<EOF
 [Unit]
-Description=Hexporn v6 SSH payload gateway
+Description=HomeTunnel v6 SSH payload gateway
 After=network.target
 
 [Service]
-ExecStart=/usr/local/libexec/hexporn-v6-payloadgate -listen 127.0.0.1:3102 -ssh-target 127.0.0.1:143 -ws-target 127.0.0.1:3103 -openvpn-target 127.0.0.1:10081
+ExecStart=/usr/local/libexec/hometunnel-v6-payloadgate -listen 127.0.0.1:3102 -ssh-target 127.0.0.1:143 -ws-target 127.0.0.1:3103 -openvpn-target 127.0.0.1:10081
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true

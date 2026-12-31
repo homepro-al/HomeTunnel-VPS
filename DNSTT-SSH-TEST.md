@@ -3,7 +3,7 @@
 Fresh installations use this pinned upstream engine through `slowdns-install.sh`.
 Existing servers can run `bash ./slowdns-install.sh` for the same build and
 transactional activation with backup. The installer uses an isolated, checksum-
-verified Go 1.27.5 toolchain under `/opt/hexporn-go-1.27.5`; system Go is unchanged.
+verified Go 1.27.5 toolchain under `/opt/hometunnel-go-1.27.5`; system Go is unchanged.
 The official compiler checksum is pinned from https://go.dev/dl/?mode=json.
 Source/dependency downloads are disabled during compilation. The first install
 needs network access for the compiler archive and time/RAM to compile it.
@@ -58,7 +58,7 @@ system package is installed automatically. Go 1.27.1 was used in local checks.
 ```bash
 python3 ./dnstt-build.py --implementation upstream-20260501 \
   --go /opt/go/bin/go --target linux-amd64 \
-  --output /var/cache/hexporn-dnstt/upstream-20260501
+  --output /var/cache/hometunnel-dnstt/upstream-20260501
 ```
 
 Use `linux-arm64` for an ARM64 VPS. `host` builds runnable host binaries for
@@ -74,12 +74,12 @@ an existing local SSH server:
 ```bash
 bash ./dnstt-ssh.sh audit
 bash ./dnstt-ssh.sh stage --implementation upstream-20260501 --backend ssh \
-  --build /var/cache/hexporn-dnstt/upstream-20260501
+  --build /var/cache/hometunnel-dnstt/upstream-20260501
 ```
 
 Defaults:
 
-- New unit `hexporn-dnstt-ssh-test.service`, files in `/opt/hexporn-dnstt-ssh-test`.
+- New unit `hometunnel-dnstt-ssh-test.service`, files in `/opt/hometunnel-dnstt-ssh-test`.
 - **Loopback UDP 127.0.0.1:15353**, independent of production UDP 53.
 - Copy and cryptographically validate the existing SlowDNS key pair; never
   rotate production identity. Read the existing nameserver from ENG state.
@@ -102,7 +102,7 @@ or another assigned IP whose UDP 53 is free:
 
 ```bash
 bash ./dnstt-ssh.sh stage --implementation upstream-20260501 --backend ssh \
-  --build /var/cache/hexporn-dnstt/upstream-20260501 \
+  --build /var/cache/hometunnel-dnstt/upstream-20260501 \
   --identity fresh --domain test.example.org --listen 192.0.2.10:53
 ```
 
@@ -139,16 +139,16 @@ After delegation points to the intended listener, explicitly probe a selected
 path with the built native client (on a Linux test host or VPS):
 
 ```bash
-python3 ./dnstt-probe.py --client /opt/hexporn-dnstt-ssh-test/dnstt-client \
-  --keys /opt/hexporn-dnstt-ssh-test --domain test.example.org \
+python3 ./dnstt-probe.py --client /opt/hometunnel-dnstt-ssh-test/dnstt-client \
+  --keys /opt/hometunnel-dnstt-ssh-test --domain test.example.org \
   --transport udp --resolver 8.8.8.8:53 --timeout 45
 
-python3 ./dnstt-probe.py --client /opt/hexporn-dnstt-ssh-test/dnstt-client \
-  --keys /opt/hexporn-dnstt-ssh-test --domain test.example.org \
+python3 ./dnstt-probe.py --client /opt/hometunnel-dnstt-ssh-test/dnstt-client \
+  --keys /opt/hometunnel-dnstt-ssh-test --domain test.example.org \
   --transport doh --resolver https://dns.google/dns-query --timeout 60
 
-python3 ./dnstt-probe.py --client /opt/hexporn-dnstt-ssh-test/dnstt-client \
-  --keys /opt/hexporn-dnstt-ssh-test --domain test.example.org \
+python3 ./dnstt-probe.py --client /opt/hometunnel-dnstt-ssh-test/dnstt-client \
+  --keys /opt/hometunnel-dnstt-ssh-test --domain test.example.org \
   --transport dot --resolver dns.google:853 --timeout 60
 ```
 
@@ -180,7 +180,7 @@ restores previous files and service state.
 Every stage/activation prints an exact rollback command:
 
 ```bash
-bash ./dnstt-ssh.sh rollback /var/backups/hexporn-v6/dnstt/EXACT-BACKUP
+bash ./dnstt-ssh.sh rollback /var/backups/hometunnel-v6/dnstt/EXACT-BACKUP
 ```
 
 Backups are root-private. Rollback refuses paths outside its backup root and
@@ -197,7 +197,7 @@ comparing manual rollbacks or custom service modifications.
 ### Live acceptance status (2026-11-13)
 
 The current installer resolves Go 1.27.5 with `GOTOOLCHAIN` and links its
-GOROOT at `/opt/hexporn-go-1.27.5`. The acceptance record below documents the
+GOROOT at `/opt/hometunnel-go-1.27.5`. The acceptance record below documents the
 earlier Go 1.27.4 test run.
 
 The operator built the pinned source on Debian 12 amd64 with Go 1.27.4,

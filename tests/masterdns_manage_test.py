@@ -82,7 +82,7 @@ class Transactions(unittest.TestCase):
         self.before = {p: p.read_bytes() for p in (m.d.CONFIG, m.d.BINARY, m.d.STATE)}
         self.build = self.root / 'build'
         self.build.mkdir()
-        for name in ('masterdns-server', 'masterdns-client', 'hexporn-dns-dispatch'):
+        for name in ('masterdns-server', 'masterdns-client', 'hometunnel-dns-dispatch'):
             (self.build / name).write_bytes(name.encode())
         self.calls = []
         def run(*args, **kwargs):
@@ -110,7 +110,7 @@ class Transactions(unittest.TestCase):
             self.assertFalse(path.exists())
         # Only the shared frontend and NEW backend may be stopped/restarted.
         mutations = [c for c in self.calls if c[:2] in (('systemctl', 'stop'), ('systemctl', 'restart'))]
-        self.assertFalse(any('hexporn-slowdns.service' in c or 'hexporn-slipstream.service' in c for c in mutations))
+        self.assertFalse(any('hometunnel-slowdns.service' in c or 'hometunnel-slipstream.service' in c for c in mutations))
 
     def test_install_idempotence_export_and_rollback(self):
         m.install(self.args)

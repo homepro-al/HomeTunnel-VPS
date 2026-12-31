@@ -91,7 +91,7 @@ def main():
                 {'domain': 'slip.example.test', 'target': '127.0.0.1:5300'},
                 {'domain': 'md.example.test', 'target': '127.0.0.1:15354'}]}
             (folder / 'dispatcher.json').write_text(json.dumps(config))
-            launch(['/masterdns/hexporn-dns-dispatch', '--config', folder / 'dispatcher.json'])
+            launch(['/masterdns/hometunnel-dns-dispatch', '--config', folder / 'dispatcher.json'])
             time.sleep(.5)
             def test(mode):
                 local = port()

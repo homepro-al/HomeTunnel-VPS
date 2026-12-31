@@ -19,13 +19,13 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parent
-STATE = Path('/etc/hexporn-v6/dns-dispatch-state.json')
-CONFIG = Path('/etc/hexporn-dns-dispatch/config.json')
-DROPIN = Path('/etc/systemd/system/hexporn-slowdns.service.d/50-dns-dispatch.conf')
-UNIT = Path('/etc/systemd/system/hexporn-dns-dispatch.service')
-SLIPUNIT = Path('/etc/systemd/system/hexporn-slipstream.service')
-BINARY = Path('/usr/local/libexec/hexporn-dns-dispatch')
-BACKUPS = Path('/var/backups/hexporn-v6/dns-dispatch')
+STATE = Path('/etc/hometunnel-v6/dns-dispatch-state.json')
+CONFIG = Path('/etc/hometunnel-dns-dispatch/config.json')
+DROPIN = Path('/etc/systemd/system/hometunnel-slowdns.service.d/50-dns-dispatch.conf')
+UNIT = Path('/etc/systemd/system/hometunnel-dns-dispatch.service')
+SLIPUNIT = Path('/etc/systemd/system/hometunnel-slipstream.service')
+BINARY = Path('/usr/local/libexec/hometunnel-dns-dispatch')
+BACKUPS = Path('/var/backups/hometunnel-v6/dns-dispatch')
 SLOW = '127.0.0.1:15353'
 
 
@@ -101,7 +101,7 @@ def wait_owned(unit, endpoint):
 
 def protected():
     paths = [Path('/etc/slowdns/server.key'), Path('/etc/slowdns/server.pub'),
-             Path('/etc/systemd/system/hexporn-slowdns.service'), Path('/etc/hexporn-v6/slowdns.env')]
+             Path('/etc/systemd/system/hometunnel-slowdns.service'), Path('/etc/hometunnel-v6/slowdns.env')]
     return {str(path): sha(path) if path.exists() else None for path in paths}
 
 
@@ -113,8 +113,8 @@ def unchanged(record):
 def dispatcher_unit():
     return f'''[Unit]
 Description=ENG DNS domain dispatcher for SlowDNS and Slipstream
-Wants=network-online.target hexporn-slowdns.service hexporn-slipstream.service
-After=network-online.target hexporn-v6-udp-routing.service hexporn-slowdns.service hexporn-slipstream.service
+Wants=network-online.target hometunnel-slowdns.service hometunnel-slipstream.service
+After=network-online.target hometunnel-v6-udp-routing.service hometunnel-slowdns.service hometunnel-slipstream.service
 [Service]
 DynamicUser=yes
 ExecStart={BINARY} --config {CONFIG}
@@ -191,9 +191,9 @@ def audit_record(record, streams=True):
     for path, expected in record['installed'].items():
         if not Path(path).is_file() or sha(Path(path)) != expected:
             raise ValueError('Managed dispatcher file changed: ' + path)
-    for unit, endpoint in [('hexporn-slowdns.service', SLOW),
-                           ('hexporn-slipstream.service', record['slipListen']),
-                           ('hexporn-dns-dispatch.service', record['listen'])]:
+    for unit, endpoint in [('hometunnel-slowdns.service', SLOW),
+                           ('hometunnel-slipstream.service', record['slipListen']),
+                           ('hometunnel-dns-dispatch.service', record['listen'])]:
         run('systemctl', 'is-enabled', '--quiet', unit)
         run('systemctl', 'is-active', '--quiet', unit)
         wait_owned(unit, endpoint)
@@ -203,7 +203,7 @@ def audit_record(record, streams=True):
 
 
 def rollback(backup, internal=False):
-    if Path('/etc/hexporn-v6/masterdns.json').exists():
+    if Path('/etc/hometunnel-v6/masterdns.json').exists():
         raise ValueError('Roll back MasterDNS with masterdns-manage.sh before removing its underlying dispatcher.')
     backup = Path(backup).resolve(strict=True)
     if BACKUPS.resolve() not in backup.parents:
@@ -215,7 +215,7 @@ def rollback(backup, internal=False):
     if not internal:
         if not STATE.exists():
             if not any(path.exists() for path in (DROPIN, UNIT, SLIPUNIT, CONFIG, BINARY)):
-                wait_owned('hexporn-slowdns.service', saved['listen'])
+                wait_owned('hometunnel-slowdns.service', saved['listen'])
                 print('Dispatcher already rolled back; no service changed.')
                 return
             raise ValueError('No active migration state; inspect partial installation before rollback.')
@@ -233,7 +233,7 @@ def rollback(backup, internal=False):
     if not internal:
         unchanged(saved['protected'])
     # Restrict all changes to the new dispatcher/Slipstream units and own drop-in.
-    for unit in ('hexporn-dns-dispatch.service', 'hexporn-slipstream.service'):
+    for unit in ('hometunnel-dns-dispatch.service', 'hometunnel-slipstream.service'):
         run('systemctl', 'disable', '--now', unit, check=False)
     for path, item in saved['files'].items():
         target = Path(path)
@@ -246,8 +246,8 @@ def rollback(backup, internal=False):
                 raise ValueError('Backup checksum mismatch.')
             atomic(target, source.read_bytes(), item['mode'])
     run('systemctl', 'daemon-reload')
-    run('systemctl', 'restart', 'hexporn-slowdns.service')
-    wait_owned('hexporn-slowdns.service', saved['listen'])
+    run('systemctl', 'restart', 'hometunnel-slowdns.service')
+    wait_owned('hometunnel-slowdns.service', saved['listen'])
     unchanged(saved['protected'])
     run(sys.executable, ROOT / 'slowdns-audit-check.py', 'stream', timeout=45)
     print('Restored original SlowDNS public UDP53 listener. Separate Slipstream identity retained.')
@@ -276,19 +276,19 @@ def apply(args):
     for path in (DROPIN, CONFIG, UNIT, SLIPUNIT, BINARY):
         if path.exists() or path.is_symlink():
             raise ValueError('Existing unmanaged migration file; refusing overwrite: ' + str(path))
-    for unit in ('hexporn-dns-dispatch.service', 'hexporn-slipstream.service'):
+    for unit in ('hometunnel-dns-dispatch.service', 'hometunnel-slipstream.service'):
         if run('systemctl', 'cat', unit, check=False).returncode == 0:
             raise ValueError('Existing unit is not owned by this migration: ' + unit)
-    installed_health = Path('/usr/local/lib/hexporn-v6/service-health-v6.sh')
+    installed_health = Path('/usr/local/lib/hometunnel-v6/service-health-v6.sh')
     if installed_health.exists() and sha(installed_health) != sha(ROOT / 'service-health-v6.sh'):
         raise ValueError('Refresh the installed menu/health helpers before migration: bash ./refresh-menu-v6.sh')
-    run('systemctl', 'is-enabled', '--quiet', 'hexporn-slowdns.service')
-    run('systemctl', 'is-active', '--quiet', 'hexporn-slowdns.service')
-    slow = parse_slow(run('systemctl', 'cat', 'hexporn-slowdns.service').stdout)
-    wait_owned('hexporn-slowdns.service', slow['listen'])
+    run('systemctl', 'is-enabled', '--quiet', 'hometunnel-slowdns.service')
+    run('systemctl', 'is-active', '--quiet', 'hometunnel-slowdns.service')
+    slow = parse_slow(run('systemctl', 'cat', 'hometunnel-slowdns.service').stdout)
+    wait_owned('hometunnel-slowdns.service', slow['listen'])
     candidate, slip = mod('slipstream-test').load(args.candidate)
     if str(candidate).startswith('/root/') or any(ch.isspace() for ch in str(candidate)):
-        raise ValueError('Stage candidate in /var/lib/hexporn-slipstream-test, not /root or a path with whitespace.')
+        raise ValueError('Stage candidate in /var/lib/hometunnel-slipstream-test, not /root or a path with whitespace.')
     if slip['listen'] != '127.0.0.1:5300':
         raise ValueError('This migration requires staged Slipstream at 127.0.0.1:5300.')
     if slow['domain'] == slip['domain'] or slow['domain'].endswith('.' + slip['domain']) or slip['domain'].endswith('.' + slow['domain']):
@@ -302,7 +302,7 @@ def apply(args):
     result = run('bash', ROOT / 'retire-iptables-rules.sh', '--check', check=False)
     if result.returncode not in (0, 2):
         raise ValueError('Retire obsolete ENG UDP rules before migration; no firewall rules changed here.')
-    policy = run('nft', 'list', 'table', 'ip', 'hexporn_v6_udp').stdout
+    policy = run('nft', 'list', 'table', 'ip', 'hometunnel_v6_udp').stdout
     if not reserves_dns(policy):
         raise ValueError('Managed native firewall must already reserve UDP53.')
     record = {'schema': 1, 'listen': slow['listen'], 'slowDomain': slow['domain'],
@@ -351,16 +351,16 @@ def apply(args):
             atomic(path, *contents[path])
         # Slipstream starts and passes an encrypted probe before SlowDNS moves.
         run('systemctl', 'daemon-reload')
-        run('systemctl', 'enable', '--now', 'hexporn-slipstream.service')
-        wait_owned('hexporn-slipstream.service', slip['listen'])
+        run('systemctl', 'enable', '--now', 'hometunnel-slipstream.service')
+        wait_owned('hometunnel-slipstream.service', slip['listen'])
         probe_slipstream(candidate)
         # Enable dispatcher boot ownership before moving the SlowDNS listener.
-        run('systemctl', 'enable', 'hexporn-dns-dispatch.service')
+        run('systemctl', 'enable', 'hometunnel-dns-dispatch.service')
         atomic(DROPIN, *contents[DROPIN])
         run('systemctl', 'daemon-reload')
-        run('systemctl', 'restart', 'hexporn-slowdns.service')
-        wait_owned('hexporn-slowdns.service', SLOW)
-        run('systemctl', 'enable', '--now', 'hexporn-dns-dispatch.service')
+        run('systemctl', 'restart', 'hometunnel-slowdns.service')
+        wait_owned('hometunnel-slowdns.service', SLOW)
+        run('systemctl', 'enable', '--now', 'hometunnel-dns-dispatch.service')
         # State becomes visible to audit helpers before public stream validation.
         audit_record(record)
         record['phase'] = 'active'
@@ -390,7 +390,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='action', required=True)
     install = sub.add_parser('apply')
-    install.add_argument('--candidate', default='/var/lib/hexporn-slipstream-test')
+    install.add_argument('--candidate', default='/var/lib/hometunnel-slipstream-test')
     install.add_argument('--dispatcher', required=True)
     install.add_argument('--dispatcher-sha256', required=True)
     sub.add_parser('audit')
@@ -400,7 +400,7 @@ def main():
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error('Run as root on the target Linux VPS.')
-    with open('/run/lock/hexporn-dns-dispatch.lock', 'w') as lock:
+    with open('/run/lock/hometunnel-dns-dispatch.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             if args.action == 'apply':

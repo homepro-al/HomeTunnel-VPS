@@ -5,5 +5,5 @@ set -euo pipefail
   echo 'Refusing to stop SSH backends without V6_CONFIRM_STOP_BACKENDS=YES.' >&2
   exit 1
 }
-systemctl stop hexporn-v6-payloadgate hexporn-v6-tlsmux hexporn-v6-sshws hexporn-v6-dropbear
+systemctl stop hometunnel-v6-payloadgate hometunnel-v6-tlsmux hometunnel-v6-sshws hometunnel-v6-dropbear
 echo 'v6 loopback backends stopped.'

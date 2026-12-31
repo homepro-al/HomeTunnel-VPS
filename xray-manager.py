@@ -346,12 +346,12 @@ def commit_users(state, binary, old, users):
     try:
         atomic(state / 'xray-users.json', users)
         atomic(state / 'xray.json', config)
-        subprocess.run(['systemctl', 'restart', 'hexporn-xray.service'], check=True)
-        subprocess.run(['systemctl', 'is-active', '--quiet', 'hexporn-xray.service'], check=True)
+        subprocess.run(['systemctl', 'restart', 'hometunnel-xray.service'], check=True)
+        subprocess.run(['systemctl', 'is-active', '--quiet', 'hometunnel-xray.service'], check=True)
     except Exception:
         atomic(state / 'xray-users.json', old)
         atomic(state / 'xray.json', old_config)
-        subprocess.run(['systemctl', 'restart', 'hexporn-xray.service'], check=False)
+        subprocess.run(['systemctl', 'restart', 'hometunnel-xray.service'], check=False)
         raise
 
 
@@ -455,11 +455,11 @@ def main():
     parser.add_argument('--reality-domain')
     parser.add_argument('--reality-sni', default='google.com')
     parser.add_argument('--shadowsocks-port', type=int, default=8388)
-    parser.add_argument('--binary', default='/usr/local/libexec/hexporn-xray')
+    parser.add_argument('--binary', default='/usr/local/libexec/hometunnel-xray')
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error('run as root')
-    state = Path(os.environ.get('V6_STATE_DIR', '/etc/hexporn-v6'))
+    state = Path(os.environ.get('V6_STATE_DIR', '/etc/hometunnel-v6'))
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     with locked(state, args.action not in ('init', 'render', 'decorate', 'metadata')):
         if args.action == 'init':

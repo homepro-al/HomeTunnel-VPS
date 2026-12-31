@@ -28,15 +28,15 @@ class InstallerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)
             f = bash_path(base)
-            state = base / 'etc/hexporn-v6'
-            for directory in ['etc/hexporn-v6', 'etc/haproxy', 'etc/nginx/conf.d', 'etc/systemd/system',
-                              'usr/local/libexec', 'usr/local/lib/hexporn-v6', 'commands', 'flags']:
+            state = base / 'etc/hometunnel-v6'
+            for directory in ['etc/hometunnel-v6', 'etc/haproxy', 'etc/nginx/conf.d', 'etc/systemd/system',
+                              'usr/local/libexec', 'usr/local/lib/hometunnel-v6', 'commands', 'flags']:
                 (base / directory).mkdir(parents=True, exist_ok=True)
             original_haproxy = 'EXISTING SSH 2222 / OPENVPN CONFIG\n'
             original_nginx = 'EXISTING NGINX CONFIG\n'
             (base / 'etc/haproxy/haproxy.cfg').write_text(original_haproxy)
-            (base / 'etc/nginx/conf.d/hexporn-v6-main.conf').write_text(original_nginx)
-            tlsmux = base / 'usr/local/libexec/hexporn-v6-tlsmux'
+            (base / 'etc/nginx/conf.d/hometunnel-v6-main.conf').write_text(original_nginx)
+            tlsmux = base / 'usr/local/libexec/hometunnel-v6-tlsmux'
             tlsmux.write_text('EXISTING TLS MULTIPLEXER')
             (state / 'routes.json').write_text('{"primaryDomain":"example.test"}')
             (base / 'archive.zip').write_bytes(b'fixture-verified-release')
@@ -45,9 +45,9 @@ class InstallerTest(unittest.TestCase):
             if old:
                 (state / 'xray-settings.json').write_text('OLD REALITY KEY AND SHORT ID')
                 (state / 'xray-users.json').write_text('OLD UUID AND PASSWORD')
-                (base / 'etc/systemd/system/hexporn-xray.service').write_text('OLD UNIT')
-                (base / 'flags/hexporn-xray.service.active').touch()
-                (base / 'flags/hexporn-xray.service.enabled').touch()
+                (base / 'etc/systemd/system/hometunnel-xray.service').write_text('OLD UNIT')
+                (base / 'flags/hometunnel-xray.service.active').touch()
+                (base / 'flags/hometunnel-xray.service.enabled').touch()
             if fail:
                 (base / 'flags/fail-nginx').touch()
             source = (ROOT / 'xray-install.sh').read_text(encoding='utf-8')
@@ -59,7 +59,7 @@ class InstallerTest(unittest.TestCase):
                 (base / 'commands' / file).write_text('fixture helper')
             harness = r'''
 set -euo pipefail
-export V6_STATE_DIR="$fixture/etc/hexporn-v6"
+export V6_STATE_DIR="$fixture/etc/hometunnel-v6"
 flock() { :; }
 chmod() { :; }
 install() {
@@ -73,7 +73,7 @@ cp() {
  # Regression: backup must work without GNU cp's parent-directory traversal.
  # This recreates the VPS failure if the installer reintroduces --parents.
  for arg in "$@"; do
-  if [[ $arg == --parents ]]; then echo 'cp: etc/hexporn-v6: No such file or directory' >&2; return 1; fi
+  if [[ $arg == --parents ]]; then echo 'cp: etc/hometunnel-v6: No such file or directory' >&2; return 1; fi
  done
  for arg in "$@"; do [[ $arg == -a ]] || arguments+=("$arg"); done
  command cp "${arguments[@]}"
@@ -129,20 +129,20 @@ source "$fixture/commands/xray-install.sh"
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('restoring touched files', result.stderr)
                 self.assertEqual((base / 'etc/haproxy/haproxy.cfg').read_text(), original_haproxy)
-                self.assertEqual((base / 'etc/nginx/conf.d/hexporn-v6-main.conf').read_text(), original_nginx)
+                self.assertEqual((base / 'etc/nginx/conf.d/hometunnel-v6-main.conf').read_text(), original_nginx)
                 self.assertEqual(tlsmux.read_text(), 'EXISTING TLS MULTIPLEXER')
                 if old:
-                    self.assertEqual((base / 'etc/systemd/system/hexporn-xray.service').read_text(), 'OLD UNIT')
-                    self.assertTrue((base / 'flags/hexporn-xray.service.active').exists())
+                    self.assertEqual((base / 'etc/systemd/system/hometunnel-xray.service').read_text(), 'OLD UNIT')
+                    self.assertTrue((base / 'flags/hometunnel-xray.service.active').exists())
                 else:
                     self.assertFalse((state / 'xray-settings.json').exists())
-                    self.assertFalse((base / 'flags/hexporn-xray.service.enabled').exists())
+                    self.assertFalse((base / 'flags/hometunnel-xray.service.enabled').exists())
             else:
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(original_haproxy, (base / 'etc/haproxy/haproxy.cfg').read_text())
                 self.assertNotEqual(tlsmux.read_text(), 'EXISTING TLS MULTIPLEXER')
-                self.assertTrue((base / 'flags/hexporn-v6-tlsmux.service.active').exists())
-                for unit in ['hexporn-xray.service', 'hexporn-xray-cleanup.timer']:
+                self.assertTrue((base / 'flags/hometunnel-v6-tlsmux.service.active').exists())
+                for unit in ['hometunnel-xray.service', 'hometunnel-xray-cleanup.timer']:
                     self.assertTrue((base / ('flags/' + unit + '.active')).exists())
                     self.assertTrue((base / ('flags/' + unit + '.enabled')).exists())
             if old:

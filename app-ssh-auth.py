@@ -20,10 +20,10 @@ import tempfile
 import uuid
 from types import SimpleNamespace
 
-AUTH = Path('/etc/hexporn-app-auth')
-STATE = Path(os.environ.get('V6_STATE_DIR', '/etc/hexporn-v6'))
+AUTH = Path('/etc/hometunnel-app-auth')
+STATE = Path(os.environ.get('V6_STATE_DIR', '/etc/hometunnel-v6'))
 KEYGEN = 'ssh-keygen'
-MARKER = 'hexporn-app-device:'
+MARKER = 'hometunnel-app-device:'
 
 
 def policy_module():
@@ -145,8 +145,8 @@ def backend_policy(user, key_type=None):
 
 def transport_policy():
     checked = []
-    for unit in ('hexporn-v6-tlsmux', 'hexporn-v6-payloadgate', 'hexporn-v6-sshws',
-                 'hexporn-hcr', 'hexporn-hcr-tls', 'hexporn-bhttp', 'hexporn-slowdns'):
+    for unit in ('hometunnel-v6-tlsmux', 'hometunnel-v6-payloadgate', 'hometunnel-v6-sshws',
+                 'hometunnel-hcr', 'hometunnel-hcr-tls', 'hometunnel-bhttp', 'hometunnel-slowdns'):
         result = subprocess.run(['systemctl', 'show', unit, '--no-pager', '-p', 'ExecStart', '-p', 'LoadState'],
                                 capture_output=True, text=True, timeout=30)
         text = result.stdout
@@ -156,7 +156,7 @@ def transport_policy():
             raise ValueError('Unable to inspect ' + unit)
         if not text.strip():
             continue
-        if unit.startswith('hexporn-v6-'):
+        if unit.startswith('hometunnel-v6-'):
             match = re.search(r'-ssh-target\s+(127\.0\.0\.1:\d+)', text)
             if not match or match[1] not in ('127.0.0.1:22', '127.0.0.1:2222'):
                 raise ValueError(unit + ': select the dedicated OpenSSH backend with apply-ssh-capacity-fix.sh first')

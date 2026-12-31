@@ -110,7 +110,7 @@ test VPS before wider rollout. No running VPS is changed by pulling this code.
 Use the backup printed by activation:
 
 ```bash
-bash ./bhttp2-manage.sh rollback /var/backups/hexporn-v6/bhttp2/PRINTED-BACKUP
+bash ./bhttp2-manage.sh rollback /var/backups/hometunnel-v6/bhttp2/PRINTED-BACKUP
 ```
 
 It verifies owned file hashes, stops/removes only this frontend/v2 integration,

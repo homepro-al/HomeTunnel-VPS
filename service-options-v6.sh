@@ -3,7 +3,7 @@
 # never changes a listener or a certificate; installers consume these values.
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 routes="$state_dir/routes.json"
 options="$state_dir/service-options.env"
 
@@ -16,9 +16,9 @@ current_domain="$(jq -r '.primaryDomain // empty' "$routes")"
 [[ -n "$current_domain" ]] || die 'falta primaryDomain'
 
 V6_SLOWDNS_NS=''
-V6_HYSTERIA1_OBFS='hexporn-hy1'
+V6_HYSTERIA1_OBFS='hometunnel-hy1'
 V6_HYSTERIA2_OBFS=''
-V6_ZIVPN_OBFS='hexporn-zivpn'
+V6_ZIVPN_OBFS='hometunnel-zivpn'
 V6_ZIVPN_PASSWORD=''
 [[ -r "$options" ]] && source "$options"
 
@@ -31,7 +31,7 @@ ask() {
   printf '%s' "${answer:-$current}"
 }
 
-echo '═══ OPCIONES DE SERVICIOS Y ENLACES DE HEXPORN ═══'
+echo '═══ OPCIONES DE SERVICIOS Y ENLACES DE HOMETUNNEL ═══'
 echo
 echo 'Escribe 0 o 00 en el campo de dominio para volver.'
 read -r -e -p "Dominio principal (debe seguir siendo $current_domain porque el certificado actual está asociado): " -i "$current_domain" domain

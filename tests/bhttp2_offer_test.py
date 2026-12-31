@@ -18,8 +18,8 @@ class DefaultBhttpTests(unittest.TestCase):
   self.assertNotEqual(self.run_setup(status=1).returncode,0)
   self.assertNotEqual(self.run_setup(installed=False).returncode,0)
  def test_fresh_setup_before_completion(self):
-  source=(ROOT/'install-hexporn.sh').read_text(encoding='utf-8')
+  source=(ROOT/'install-hometunnel.sh').read_text(encoding='utf-8')
   self.assertLess(source.index('bash "$script_dir/offer-bhttp2.sh"'),source.index('services failed to start:'))
-  self.assertIn('hexporn-bhttp2 hexporn-bhttp-mux',source)
+  self.assertIn('hometunnel-bhttp2 hometunnel-bhttp-mux',source)
   self.assertIn('$(fresh_transport_units)',source)
 if __name__=='__main__':unittest.main()

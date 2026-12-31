@@ -14,15 +14,15 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent
-LAB = Path('/opt/hexporn-dnstt-ssh-test')
-UNIT = Path('/etc/systemd/system/hexporn-dnstt-ssh-test.service')
-PROD_UNIT = Path('/etc/systemd/system/hexporn-slowdns.service')
+LAB = Path('/opt/hometunnel-dnstt-ssh-test')
+UNIT = Path('/etc/systemd/system/hometunnel-dnstt-ssh-test.service')
+PROD_UNIT = Path('/etc/systemd/system/hometunnel-slowdns.service')
 PROD_BINARY = Path('/etc/slowdns/sldns-server')
 PROD_KEYS = Path('/etc/slowdns')
-RECORD = Path('/etc/hexporn-v6/dnstt-backend.json')
-BACKUPS = Path('/var/backups/hexporn-v6/dnstt')
-LAB_UNIT = 'hexporn-dnstt-ssh-test.service'
-PROD_SERVICE = 'hexporn-slowdns.service'
+RECORD = Path('/etc/hometunnel-v6/dnstt-backend.json')
+BACKUPS = Path('/var/backups/hometunnel-v6/dnstt')
+LAB_UNIT = 'hometunnel-dnstt-ssh-test.service'
+PROD_SERVICE = 'hometunnel-slowdns.service'
 
 
 def module(name):
@@ -53,7 +53,7 @@ def domain(value):
 
 
 def current_domain():
-    text = Path('/etc/hexporn-v6/service-options.env').read_text()
+    text = Path('/etc/hometunnel-v6/service-options.env').read_text()
     match = re.search(r'^V6_SLOWDNS_NS=([A-Za-z0-9.-]+)$', text, re.M)
     if not match:
         raise ValueError('Specify --domain or configure the existing SlowDNS nameserver')
@@ -409,12 +409,12 @@ def main():
     restore = commands.add_parser('rollback')
     restore.add_argument('directory', type=Path)
     args = parser.parse_args()
-    if args.action != 'audit' and Path('/etc/hexporn-v6/dns-dispatch-state.json').exists():
+    if args.action != 'audit' and Path('/etc/hometunnel-v6/dns-dispatch-state.json').exists():
         parser.error('DNS dispatcher is active; rollback it before staging or replacing SlowDNS.')
     if os.name != 'posix' or os.geteuid() != 0:
         parser.error('Run this management path as root on Linux')
     import fcntl
-    with open('/run/lock/hexporn-epro.lock', 'w') as lock:
+    with open('/run/lock/hometunnel-epro.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         os.umask(0o077)
         if args.action == 'stage':

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 die(){ echo "v6 Hysteria 1: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die 'run as root'
 command -v sing-box >/dev/null || die 'install a QUIC-capable sing-box binary first'
@@ -19,12 +19,12 @@ if [[ ! -s "$state_dir/hysteria1-speeds.env" ]]; then
   printf 'V6_HYSTERIA1_UP_MBPS=1000\nV6_HYSTERIA1_DOWN_MBPS=1000\n' > "$state_dir/hysteria1-speeds.env"
   chmod 600 "$state_dir/hysteria1-speeds.env"
 fi
-install -m 700 "$(dirname "$0")/hysteria1-render.sh" /usr/local/libexec/hexporn-v6-hysteria1-render
+install -m 700 "$(dirname "$0")/hysteria1-render.sh" /usr/local/libexec/hometunnel-v6-hysteria1-render
 cat > /etc/systemd/system/hysteria1-server.service <<EOF
 [Unit]
-Description=hexporn Hysteria 1 sing-box backend
-After=network-online.target hexporn-v6-udp-routing.service
-Requires=hexporn-v6-udp-routing.service
+Description=hometunnel Hysteria 1 sing-box backend
+After=network-online.target hometunnel-v6-udp-routing.service
+Requires=hometunnel-v6-udp-routing.service
 [Service]
 ExecStart=$sing_box_bin run -c /etc/hysteria1/config.json
 Restart=on-failure
@@ -38,5 +38,5 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-/usr/local/libexec/hexporn-v6-hysteria1-render
+/usr/local/libexec/hometunnel-v6-hysteria1-render
 echo 'Hysteria 1 backend UDP 36712 is configured, but not enabled.'

@@ -56,7 +56,7 @@ def additional_gen_details(state, auth):
         except (ValueError, OSError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
             print('  ' + label + ' : Gen details unavailable or configuration/pin mismatch; run bash ./' + kind + '-manage.sh audit')
             continue
-        units = ('hexporn-masterdns.service', 'hexporn-dns-dispatch.service') if kind == 'masterdns' else ('hexporn-icmp.service',)
+        units = ('hometunnel-masterdns.service', 'hometunnel-dns-dispatch.service') if kind == 'masterdns' else ('hometunnel-icmp.service',)
         print('\n  ' + label + ' Gen details [' + status(*units) + ']:')
         if kind == 'masterdns':
             print('  Tunnel domain : ' + profile['domain'])
@@ -125,11 +125,11 @@ def details(state,ip,ns,key,auth):
         endpoint=ip+':'+', '.join(map(str,configured_ports))
         record=load(state/'bhttp2-state.json')
         if record.get('phase')=='active':
-            print('  BHTTP v1   : '+endpoint+' ['+status('hexporn-bhttp.service','hexporn-bhttp-mux.service')+']')
-            print('  BHTTP v2   : '+endpoint+' ['+status('hexporn-bhttp2.service','hexporn-bhttp-mux.service')+']')
+            print('  BHTTP v1   : '+endpoint+' ['+status('hometunnel-bhttp.service','hometunnel-bhttp-mux.service')+']')
+            print('  BHTTP v2   : '+endpoint+' ['+status('hometunnel-bhttp2.service','hometunnel-bhttp-mux.service')+']')
             print('  BHTTP auth : Same SSH account; select v1 or v2 in the app')
         else:
-            print('  BHTTP v1   : '+endpoint+' ['+status('hexporn-bhttp.service')+']')
+            print('  BHTTP v1   : '+endpoint+' ['+status('hometunnel-bhttp.service')+']')
             print('  BHTTP v2   : '+('Setup incomplete; inspect bhttp2-manage.sh audit' if record else 'Not installed'))
     print('  SlowDNS/DNSTT: '+ip+':53 (UDP)')
     print('  Tunnel NS  : '+ns)
@@ -141,7 +141,7 @@ def details(state,ip,ns,key,auth):
     print('  VayDNS mode: DNSTT compatibility required; preserve idle120s / keepalive10s')
     slip=load(state/'dns-dispatch-state.json')
     if slip.get('phase')=='active' and slip.get('slipDomain'):
-        print('  Slipstream : '+ip+':53 (UDP) ['+status('hexporn-slipstream.service','hexporn-dns-dispatch.service')+']')
+        print('  Slipstream : '+ip+':53 (UDP) ['+status('hometunnel-slipstream.service','hometunnel-dns-dispatch.service')+']')
         print('  Slipstream NS: '+str(slip['slipDomain']))
         print('  Slipstream auth: '+('Same SSH certificate bundle' if auth=='certificate' else 'Same SSH username and password'))
         print('  Slipstream tweak: recursive resolver 8.8.8.8:53; or authoritative '+ip+':53')

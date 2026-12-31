@@ -3,13 +3,13 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 export V6_STATE_DIR="$state_dir"
 [[ $state_dir == /* ]] || { echo 'V6_STATE_DIR must be an absolute path.' >&2; exit 1; }
 for command in python3 curl jq unzip sha256sum go haproxy nginx systemctl flock; do
   command -v "$command" >/dev/null || { echo "Missing prerequisite: $command" >&2; exit 1; }
 done
-[[ -s "$state_dir/routes.json" && -f /etc/haproxy/haproxy.cfg && -f /etc/nginx/conf.d/hexporn-v6-main.conf ]] || {
+[[ -s "$state_dir/routes.json" && -f /etc/haproxy/haproxy.cfg && -f /etc/nginx/conf.d/hometunnel-v6-main.conf ]] || {
   echo 'Complete the ENG base installation first.' >&2; exit 1;
 }
 exec 8>"$state_dir/xray-install.lock"
@@ -30,11 +30,11 @@ chmod 755 "$tmp/xray"
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$tmp/payloadgate" "$script_dir/payloadgate/main.go"
 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "$tmp/tlsmux" "$script_dir/tlsmux/main.go"
 # Snapshot every deployed file touched, including absent files, for rollback.
-backup="/var/backups/hexporn-v6/xray-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+backup="/var/backups/hometunnel-v6/xray-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 install -d -m 700 "$backup"
-files=("$state_dir/xray-settings.json" "$state_dir/xray-users.json" "$state_dir/xray.json" "$state_dir/xray-routes.json" "$state_dir/backends.json" "$state_dir/haproxy-443.cfg" "$state_dir/nginx-main-tls.conf" /etc/haproxy/haproxy.cfg /etc/nginx/conf.d/hexporn-v6-main.conf /usr/local/libexec/hexporn-xray /usr/local/libexec/hexporn-v6-payloadgate /usr/local/libexec/hexporn-v6-tlsmux /etc/systemd/system/hexporn-xray.service /etc/systemd/system/hexporn-xray-cleanup.service /etc/systemd/system/hexporn-xray-cleanup.timer /usr/local/lib/hexporn-v6/xray-manager.py /usr/local/lib/hexporn-v6/xray-accounts.sh /usr/local/lib/hexporn-v6/xray-menu.sh)
+files=("$state_dir/xray-settings.json" "$state_dir/xray-users.json" "$state_dir/xray.json" "$state_dir/xray-routes.json" "$state_dir/backends.json" "$state_dir/haproxy-443.cfg" "$state_dir/nginx-main-tls.conf" /etc/haproxy/haproxy.cfg /etc/nginx/conf.d/hometunnel-v6-main.conf /usr/local/libexec/hometunnel-xray /usr/local/libexec/hometunnel-v6-payloadgate /usr/local/libexec/hometunnel-v6-tlsmux /etc/systemd/system/hometunnel-xray.service /etc/systemd/system/hometunnel-xray-cleanup.service /etc/systemd/system/hometunnel-xray-cleanup.timer /usr/local/lib/hometunnel-v6/xray-manager.py /usr/local/lib/hometunnel-v6/xray-accounts.sh /usr/local/lib/hometunnel-v6/xray-menu.sh)
 touch "$backup/active" "$backup/enabled"
-for unit in hexporn-xray.service hexporn-xray-cleanup.timer; do
+for unit in hometunnel-xray.service hometunnel-xray-cleanup.timer; do
   systemctl cat "$unit" >/dev/null 2>&1 || continue
   if systemctl is-active --quiet "$unit"; then echo "$unit" >> "$backup/active"; fi
   if systemctl is-enabled --quiet "$unit"; then echo "$unit" >> "$backup/enabled"; fi
@@ -51,8 +51,8 @@ done
 rollback() {
   trap - ERR INT TERM
   echo "Xray installation failed; restoring touched files from $backup" >&2
-  systemctl stop hexporn-xray-cleanup.timer hexporn-xray.service 2>/dev/null || true
-  for unit in hexporn-xray.service hexporn-xray-cleanup.timer; do
+  systemctl stop hometunnel-xray-cleanup.timer hometunnel-xray.service 2>/dev/null || true
+  for unit in hometunnel-xray.service hometunnel-xray-cleanup.timer; do
     if ! grep -qxF "$unit" "$backup/enabled"; then systemctl disable "$unit" 2>/dev/null || true; fi
   done
   for file in "${files[@]}"; do
@@ -62,7 +62,7 @@ rollback() {
     else rm -f -- "$file"; fi
   done
   systemctl daemon-reload
-  systemctl restart hexporn-v6-payloadgate hexporn-v6-tlsmux || true
+  systemctl restart hometunnel-v6-payloadgate hometunnel-v6-tlsmux || true
   systemctl reload nginx haproxy || true
   while read -r unit; do systemctl start "$unit" || true; done < "$backup/active"
   exit 1
@@ -72,29 +72,29 @@ python3 "$script_dir/xray-manager.py" init --binary "$tmp/xray" "$@"
 # Overlay the live configuration, preserving the selected SSH backend and all
 # existing listeners. Never regenerate SSH units on an existing installation.
 cp -a /etc/haproxy/haproxy.cfg "$state_dir/haproxy-443.cfg"
-cp -a /etc/nginx/conf.d/hexporn-v6-main.conf "$state_dir/nginx-main-tls.conf"
+cp -a /etc/nginx/conf.d/hometunnel-v6-main.conf "$state_dir/nginx-main-tls.conf"
 python3 "$script_dir/xray-manager.py" decorate
 haproxy -c -f "$state_dir/haproxy-443.cfg"
-install -m 755 "$tmp/xray" /usr/local/libexec/hexporn-xray.new-$$
-mv -f /usr/local/libexec/hexporn-xray.new-$$ /usr/local/libexec/hexporn-xray
-install -m 755 "$tmp/payloadgate" /usr/local/libexec/hexporn-v6-payloadgate.new-$$
-mv -f /usr/local/libexec/hexporn-v6-payloadgate.new-$$ /usr/local/libexec/hexporn-v6-payloadgate
-install -m 755 "$tmp/tlsmux" /usr/local/libexec/hexporn-v6-tlsmux.new-$$
-mv -f /usr/local/libexec/hexporn-v6-tlsmux.new-$$ /usr/local/libexec/hexporn-v6-tlsmux
+install -m 755 "$tmp/xray" /usr/local/libexec/hometunnel-xray.new-$$
+mv -f /usr/local/libexec/hometunnel-xray.new-$$ /usr/local/libexec/hometunnel-xray
+install -m 755 "$tmp/payloadgate" /usr/local/libexec/hometunnel-v6-payloadgate.new-$$
+mv -f /usr/local/libexec/hometunnel-v6-payloadgate.new-$$ /usr/local/libexec/hometunnel-v6-payloadgate
+install -m 755 "$tmp/tlsmux" /usr/local/libexec/hometunnel-v6-tlsmux.new-$$
+mv -f /usr/local/libexec/hometunnel-v6-tlsmux.new-$$ /usr/local/libexec/hometunnel-v6-tlsmux
 install -m 600 "$state_dir/haproxy-443.cfg" /etc/haproxy/haproxy.cfg
-install -m 600 "$state_dir/nginx-main-tls.conf" /etc/nginx/conf.d/hexporn-v6-main.conf
+install -m 600 "$state_dir/nginx-main-tls.conf" /etc/nginx/conf.d/hometunnel-v6-main.conf
 nginx -t
-install -d -m 755 /usr/local/lib/hexporn-v6
+install -d -m 755 /usr/local/lib/hometunnel-v6
 for file in xray-manager.py xray-accounts.sh xray-menu.sh; do
-  if [[ ! "$script_dir/$file" -ef "/usr/local/lib/hexporn-v6/$file" ]]; then install -m 755 "$script_dir/$file" "/usr/local/lib/hexporn-v6/$file"; fi
+  if [[ ! "$script_dir/$file" -ef "/usr/local/lib/hometunnel-v6/$file" ]]; then install -m 755 "$script_dir/$file" "/usr/local/lib/hometunnel-v6/$file"; fi
 done
-cat > /etc/systemd/system/hexporn-xray.service <<EOF
+cat > /etc/systemd/system/hometunnel-xray.service <<EOF
 [Unit]
 Description=ENG Xray VLESS VMess Trojan Shadowsocks
 After=network-online.target
 Wants=network-online.target
 [Service]
-ExecStart=/usr/local/libexec/hexporn-xray run -config $state_dir/xray.json
+ExecStart=/usr/local/libexec/hometunnel-xray run -config $state_dir/xray.json
 Restart=on-failure
 RestartSec=2
 LimitNOFILE=65536
@@ -106,30 +106,30 @@ CapabilityBoundingSet=
 [Install]
 WantedBy=multi-user.target
 EOF
-cat > /etc/systemd/system/hexporn-xray-cleanup.service <<EOF
+cat > /etc/systemd/system/hometunnel-xray-cleanup.service <<EOF
 [Unit]
 Description=Remove expired ENG Xray accounts
 [Service]
 Type=oneshot
 Environment=V6_STATE_DIR=$state_dir
-ExecStart=/usr/bin/python3 /usr/local/lib/hexporn-v6/xray-manager.py cleanup
+ExecStart=/usr/bin/python3 /usr/local/lib/hometunnel-v6/xray-manager.py cleanup
 EOF
-cat > /etc/systemd/system/hexporn-xray-cleanup.timer <<'EOF'
+cat > /etc/systemd/system/hometunnel-xray-cleanup.timer <<'EOF'
 [Unit]
 Description=ENG Xray account expiry timer
 [Timer]
 OnCalendar=*-*-* 00:01:00 UTC
 Persistent=true
-Unit=hexporn-xray-cleanup.service
+Unit=hometunnel-xray-cleanup.service
 [Install]
 WantedBy=timers.target
 EOF
 systemctl daemon-reload
-systemctl enable hexporn-xray.service hexporn-xray-cleanup.timer
-systemctl restart hexporn-xray.service
-systemctl start hexporn-xray-cleanup.timer
-systemctl is-active --quiet hexporn-xray.service
-systemctl restart hexporn-v6-payloadgate.service hexporn-v6-tlsmux.service
+systemctl enable hometunnel-xray.service hometunnel-xray-cleanup.timer
+systemctl restart hometunnel-xray.service
+systemctl start hometunnel-xray-cleanup.timer
+systemctl is-active --quiet hometunnel-xray.service
+systemctl restart hometunnel-v6-payloadgate.service hometunnel-v6-tlsmux.service
 systemctl reload nginx haproxy
 trap - ERR INT TERM
 echo "Xray installed. Configuration backup: $backup"

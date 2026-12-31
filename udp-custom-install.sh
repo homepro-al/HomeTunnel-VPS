@@ -11,21 +11,21 @@ if ! command -v badvpn-udpgw >/dev/null 2>&1; then
   curl -fL --retry 3 -o /usr/local/bin/badvpn-udpgw "$badvpn_url"
   chmod 755 /usr/local/bin/badvpn-udpgw
 fi
-install -d -m 700 /etc/hexporn-udp-custom
-binary_tmp="$(mktemp /etc/hexporn-udp-custom/.udp-custom.XXXXXX)"
+install -d -m 700 /etc/hometunnel-udp-custom
+binary_tmp="$(mktemp /etc/hometunnel-udp-custom/.udp-custom.XXXXXX)"
 trap 'rm -f -- "$binary_tmp"' EXIT
 curl -fL --retry 3 -o "$binary_tmp" 'https://raw.githubusercontent.com/mahpud896/UDP-Custom/d7bb82abb6b36f1320bc349f36c0746b335a9ff9/bin/udp-custom-linux-amd64'
 chmod 700 "$binary_tmp"
-mv -fT -- "$binary_tmp" /etc/hexporn-udp-custom/udp-custom
-curl -fL --retry 3 -o /etc/hexporn-udp-custom/config.json 'https://raw.githubusercontent.com/mahpud896/UDP-Custom/d7bb82abb6b36f1320bc349f36c0746b335a9ff9/config/config.json'
+mv -fT -- "$binary_tmp" /etc/hometunnel-udp-custom/udp-custom
+curl -fL --retry 3 -o /etc/hometunnel-udp-custom/config.json 'https://raw.githubusercontent.com/mahpud896/UDP-Custom/d7bb82abb6b36f1320bc349f36c0746b335a9ff9/config/config.json'
 command -v jq >/dev/null || { echo 'install jq' >&2; exit 1; }
-config_tmp="$(mktemp /etc/hexporn-udp-custom/.config.XXXXXX)"
-jq '.listen = ":36717"' /etc/hexporn-udp-custom/config.json > "$config_tmp"
+config_tmp="$(mktemp /etc/hometunnel-udp-custom/.config.XXXXXX)"
+jq '.listen = ":36717"' /etc/hometunnel-udp-custom/config.json > "$config_tmp"
 chmod 600 "$config_tmp"
-mv "$config_tmp" /etc/hexporn-udp-custom/config.json
-cat >/etc/systemd/system/hexporn-badvpn.service <<'EOF'
+mv "$config_tmp" /etc/hometunnel-udp-custom/config.json
+cat >/etc/systemd/system/hometunnel-badvpn.service <<'EOF'
 [Unit]
-Description=hexporn BadVPN UDP gateway
+Description=hometunnel BadVPN UDP gateway
 After=network-online.target
 [Service]
 # Match the GF BadVPN profile: it is only a local UDP-Custom upstream, so a
@@ -39,14 +39,14 @@ StandardError=journal
 [Install]
 WantedBy=multi-user.target
 EOF
-cat >/etc/systemd/system/hexporn-udp-custom.service <<'EOF'
+cat >/etc/systemd/system/hometunnel-udp-custom.service <<'EOF'
 [Unit]
-Description=hexporn UDP Custom backend
-After=network-online.target hexporn-v6-udp-routing.service hexporn-badvpn.service
-Requires=hexporn-v6-udp-routing.service
+Description=hometunnel UDP Custom backend
+After=network-online.target hometunnel-v6-udp-routing.service hometunnel-badvpn.service
+Requires=hometunnel-v6-udp-routing.service
 [Service]
-WorkingDirectory=/etc/hexporn-udp-custom
-ExecStart=/etc/hexporn-udp-custom/udp-custom server -c /etc/hexporn-udp-custom/config.json
+WorkingDirectory=/etc/hometunnel-udp-custom
+ExecStart=/etc/hometunnel-udp-custom/udp-custom server -c /etc/hometunnel-udp-custom/config.json
 Restart=always
 RestartSec=2
 LimitNOFILE=1048576
@@ -58,5 +58,5 @@ EOF
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 bash "$script_dir/install-firewall-guard.sh"
 systemctl daemon-reload
-echo 'UDP Custom backend configured on UDP 36717; Hexporn routes public UDP 50001-65535 to it.'
+echo 'UDP Custom backend configured on UDP 36717; HomeTunnel routes public UDP 50001-65535 to it.'
 printf 'Test UDP Custom on public UDP 53000 using the VPS IPv4 address and a managed SSH account.\n'

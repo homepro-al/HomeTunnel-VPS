@@ -119,7 +119,7 @@ def connected(state,env):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--state-dir',default='/etc/hexporn-v6')
+    parser.add_argument('--state-dir',default='/etc/hometunnel-v6')
     parser.add_argument('--instance',choices=['udp','tcp'],default='udp')
     parser.add_argument('action',choices=['auth','password-only','tls','connect','disconnect'])
     parser.add_argument('arguments',nargs='*')

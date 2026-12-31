@@ -23,7 +23,7 @@ printf 'OS: %s\n' "${PRETTY_NAME:-unknown}"
 git -C "$script_dir" rev-parse --short HEAD 2>/dev/null || true
 dpkg-query -W -f='${Package} ${Version}\n' dropbear-bin openssh-server nginx haproxy 2>/dev/null || true
 section 'Gateway units, startup limits, running binary and disk binary'
-for unit in hexporn-v6-dropbear hexporn-v6-tlsmux hexporn-v6-payloadgate hexporn-v6-sshws; do
+for unit in hometunnel-v6-dropbear hometunnel-v6-tlsmux hometunnel-v6-payloadgate hometunnel-v6-sshws; do
  echo "--- $unit ---"
  systemctl show "$unit" -p ActiveState -p MainPID -p ExecStart -p ActiveEnterTimestamp -p TasksCurrent -p TasksMax -p LimitNOFILE --no-pager || true
  main_pid=$(systemctl show "$unit" -p MainPID --value 2>/dev/null || true)
@@ -31,11 +31,11 @@ for unit in hexporn-v6-dropbear hexporn-v6-tlsmux hexporn-v6-payloadgate hexporn
   sha256sum "/proc/$main_pid/exe" 2>/dev/null || true
  fi
 done
-sha256sum /usr/sbin/dropbear /usr/local/libexec/hexporn-v6-tlsmux /usr/local/libexec/hexporn-v6-payloadgate /usr/local/libexec/hexporn-v6-sshws 2>/dev/null || true
+sha256sum /usr/sbin/dropbear /usr/local/libexec/hometunnel-v6-tlsmux /usr/local/libexec/hometunnel-v6-payloadgate /usr/local/libexec/hometunnel-v6-sshws 2>/dev/null || true
 section 'TLS tuning (non-secret settings only)'
-grep -E '^HEXPORN_TLS_(SILENT_TIMEOUT|LOG_TIMING)=' /etc/hexporn-v6/tlsmux.env 2>/dev/null || true
+grep -E '^HOMETUNNEL_TLS_(SILENT_TIMEOUT|LOG_TIMING)=' /etc/hometunnel-v6/tlsmux.env 2>/dev/null || true
 section 'SSH configuration and process state'
-systemctl cat hexporn-v6-dropbear --no-pager || true
+systemctl cat hometunnel-v6-dropbear --no-pager || true
 snapshot
 section 'SSH local TCP settings'
 sysctl net.ipv4.tcp_fin_timeout net.ipv4.tcp_keepalive_time net.ipv4.tcp_keepalive_intvl net.ipv4.tcp_keepalive_probes net.ipv4.ip_local_port_range 2>/dev/null || true
@@ -43,9 +43,9 @@ section 'Load / memory'
 uptime
 free -h
 section 'Recent Dropbear errors and authentication activity'
-journalctl -u hexporn-v6-dropbear --since '5 minutes ago' --no-pager -n 60 || true
+journalctl -u hometunnel-v6-dropbear --since '5 minutes ago' --no-pager -n 60 || true
 section 'Recent gateway events'
-journalctl -u hexporn-v6-tlsmux -u hexporn-v6-payloadgate -u hexporn-v6-sshws --since '5 minutes ago' --no-pager -n 60 || true
+journalctl -u hometunnel-v6-tlsmux -u hometunnel-v6-payloadgate -u hometunnel-v6-sshws --since '5 minutes ago' --no-pager -n 60 || true
 section 'Interpretation'
 echo 'Compare package versions, active command lines and each running binary against its on-disk hash.'
 echo 'Different build hashes alone do not establish different source code.'

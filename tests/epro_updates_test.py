@@ -65,7 +65,7 @@ class EproUpdatesTest(unittest.TestCase):
                 self.settings.options('candidate')
 
     def test_hcr_render_preserves_tls_and_service_protection(self):
-        text = ('[Service]\nExecStart=/opt/hexporn-hcr-tls/hcr-server --listen :8444 --target 127.0.0.1:22 '
+        text = ('[Service]\nExecStart=/opt/hometunnel-hcr-tls/hcr-server --listen :8444 --target 127.0.0.1:22 '
                 '--transport tls --tls-cert /etc/live/cert.pem --tls-key /etc/live/key.pem '
                 '--max-download-frame 6144 --download-poll-timeout 8s\nMemoryMax=384M\nNoNewPrivileges=true\n')
         with patch.dict(os.environ, {}, clear=True):
@@ -134,13 +134,13 @@ class EproUpdatesTest(unittest.TestCase):
                  patch.object(self.upgrade, 'BINARIES', {'hcr': [str(binary)], 'slowdns': []}), \
                  patch.object(self.upgrade, 'NETWORK_FILES', [str(missing)]), \
                  patch.object(self.upgrade, 'run') as run:
-                backup = self.upgrade.save_backup([binary, missing], ['hexporn-hcr.service'])
+                backup = self.upgrade.save_backup([binary, missing], ['hometunnel-hcr.service'])
                 binary.write_bytes(b'new engine')
                 missing.write_text('new config')
                 self.upgrade.restore(backup)
                 self.assertEqual(binary.read_bytes(), b'old engine')
                 self.assertFalse(missing.exists())
-                self.assertIn(('systemctl', 'start', 'hexporn-hcr.service'), [call.args for call in run.call_args_list])
+                self.assertIn(('systemctl', 'start', 'hometunnel-hcr.service'), [call.args for call in run.call_args_list])
 
     def test_failed_activation_restores_all_hcr_services(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -75,7 +75,7 @@ def xray(state):
     if not re.fullmatch(r'127\.0\.0\.1:1311[12]', endpoint):
         print('ENG loopback counter endpoint unavailable.')
         return
-    output = query('/usr/local/libexec/hexporn-xray', 'api', 'statsquery',
+    output = query('/usr/local/libexec/hometunnel-xray', 'api', 'statsquery',
                    f'--server={endpoint}', '--pattern=user')
     if output is None:
         return
@@ -96,7 +96,7 @@ def xray(state):
 def authentication(since):
     print('\nRecent SSH authentication events (journal, latest 2000 lines)')
     journal = query('journalctl', '--since', since, '--utc', '--no-pager', '-n', '2000',
-                    '-u', 'ssh.service', '-u', 'dropbear.service', '-u', 'hexporn-v6-ssh-backend.service')
+                    '-u', 'ssh.service', '-u', 'dropbear.service', '-u', 'hometunnel-v6-ssh-backend.service')
     if journal is None:
         return
     accepted = Counter()
@@ -116,7 +116,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--since', default='24 hours ago', help='journal start time')
     args = parser.parse_args()
-    state = Path(os.environ.get('V6_STATE_DIR', '/etc/hexporn-v6'))
+    state = Path(os.environ.get('V6_STATE_DIR', '/etc/hometunnel-v6'))
     print('\nENG primary domain')
     routes = read_json(state / 'routes.json')
     if isinstance(routes, dict):

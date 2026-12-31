@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"; opts="$state_dir/service-options.env"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"; opts="$state_dir/service-options.env"
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 [[ -r "$opts" ]] && source "$opts"
 cert="${V6_CERT_FILE:-/etc/certificates/main.crt}"; key="${V6_KEY_FILE:-/etc/certificates/main.key}"
 [[ -s "$cert" && -s "$key" ]] || { echo 'set V6_CERT_FILE and V6_KEY_FILE' >&2; exit 1; }
-obfs="${V6_ZIVPN_OBFS:-HexScript}"; initial="${V6_ZIVPN_PASSWORD:-HexScript}"
+obfs="${V6_ZIVPN_OBFS:-HomeTunnel-VPS}"; initial="${V6_ZIVPN_PASSWORD:-HomeTunnel-VPS}"
 case "$(uname -m)" in x86_64|amd64) asset=udp-zivpn-linux-amd64;; aarch64|arm64) asset=udp-zivpn-linux-arm64;; armv7l|armv6l|arm) asset=udp-zivpn-linux-arm;; *) echo 'unsupported ZiVPN architecture' >&2; exit 1;; esac
 tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 curl -fL --retry 3 -o "$tmp" "https://github.com/zahidbd2/udp-zivpn/releases/download/udp-zivpn_1.4.9/$asset"
@@ -18,9 +18,9 @@ jq -n --arg cert "$cert" --arg key "$key" --arg obfs "$obfs" --argjson users "$u
 chmod 600 /etc/zivpn/config.json
 cat >/etc/systemd/system/zivpn.service <<'EOF'
 [Unit]
-Description=hexporn ZiVPN backend
-After=network-online.target hexporn-v6-udp-routing.service
-Requires=hexporn-v6-udp-routing.service
+Description=hometunnel ZiVPN backend
+After=network-online.target hometunnel-v6-udp-routing.service
+Requires=hometunnel-v6-udp-routing.service
 [Service]
 ExecStart=/usr/local/bin/zivpn server -c /etc/zivpn/config.json
 Restart=on-failure
@@ -34,4 +34,4 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-echo 'ZiVPN backend configured on UDP 5667; public range 6000-19999 is managed by Hexporn UDP routing.'
+echo 'ZiVPN backend configured on UDP 5667; public range 6000-19999 is managed by HomeTunnel UDP routing.'

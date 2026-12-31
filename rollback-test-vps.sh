@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 active_file="$state_dir/ACTIVE-TEST-VPS.md"
 
@@ -14,14 +14,14 @@ backup_dir="$(sed -n 's/^Proxy backup: //p' "$active_file" | head -n 1)"
 [[ -d "$backup_dir" ]] || die "recorded backup directory is unavailable"
 
 systemctl stop haproxy || true
-rm -f /etc/nginx/conf.d/hexporn-v6-main.conf
-rm -f /etc/nginx/conf.d/hexporn-v6-ntls.conf
-rm -f /etc/nginx/conf.d/hexporn-v6-ssh-only.conf
+rm -f /etc/nginx/conf.d/hometunnel-v6-main.conf
+rm -f /etc/nginx/conf.d/hometunnel-v6-ntls.conf
+rm -f /etc/nginx/conf.d/hometunnel-v6-ssh-only.conf
 
 if [[ -f "$backup_dir/haproxy.cfg" ]]; then
   install -m 600 "$backup_dir/haproxy.cfg" /etc/haproxy/haproxy.cfg
 fi
-for file in hexporn-v6-main.conf hexporn-v6-ntls.conf hexporn-v6-ssh-only.conf; do
+for file in hometunnel-v6-main.conf hometunnel-v6-ntls.conf hometunnel-v6-ssh-only.conf; do
   [[ -f "$backup_dir/$file" ]] && install -m 600 "$backup_dir/$file" "/etc/nginx/conf.d/$file"
 done
 if [[ -e "$backup_dir/nginx-default-site" ]]; then

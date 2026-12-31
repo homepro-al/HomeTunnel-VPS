@@ -126,12 +126,12 @@ This prints a new setup key and verifies a current code. Password reset remains
 
 ## State and diagnostics
 
-* Central registry: `/var/lib/hexporn-panel/central.sqlite` (hashed pairing codes
+* Central registry: `/var/lib/hometunnel-panel/central.sqlite` (hashed pairing codes
   and agent tokens, labels, revocations and used authenticator counters).
-* Central login/authenticator configuration: `/etc/hexporn-panel/web.json`.
-* Remote agent credential: `/etc/hexporn-panel-agent/config.json` (root-owned,
+* Central login/authenticator configuration: `/etc/hometunnel-panel/web.json`.
+* Remote agent credential: `/etc/hometunnel-panel-agent/config.json` (root-owned,
   readable only by the service group).
-* Remote replay ledger: `/var/lib/hexporn-agent/jobs.sqlite` (request identifiers,
+* Remote replay ledger: `/var/lib/hometunnel-agent/jobs.sqlite` (request identifiers,
   operation-type digests and completion markers; no account names, credential
   output or passwords).
 
@@ -142,11 +142,11 @@ does not stop VPN services on any server.
 
 ```bash
 # A
-systemctl status hexporn-panel hexporn-panel-helper --no-pager
-journalctl -u hexporn-panel --no-pager -n 60
+systemctl status hometunnel-panel hometunnel-panel-helper --no-pager
+journalctl -u hometunnel-panel --no-pager -n 60
 # B/C
-systemctl status hexporn-panel-agent hexporn-panel-helper --no-pager
-journalctl -u hexporn-panel-agent --no-pager -n 60
+systemctl status hometunnel-panel-agent hometunnel-panel-helper --no-pager
+journalctl -u hometunnel-panel-agent --no-pager -n 60
 ```
 
 The central administrator can manage accounts on every paired server. This first

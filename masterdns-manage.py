@@ -23,13 +23,13 @@ spec = importlib.util.spec_from_file_location('dispatch', ROOT / 'dns-dispatch.p
 d = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(d)
 COMMIT = '7198b45b86c7def2e226e41bcca3eca8ca2ea502'
-STATE = Path('/etc/hexporn-v6/masterdns.json')
-UNIT = Path('/etc/systemd/system/hexporn-masterdns.service')
-BINARY = Path('/usr/local/libexec/hexporn-masterdns')
-CLIENT = Path('/usr/local/libexec/hexporn-masterdns-client')
-KEY = Path('/etc/hexporn-v6/masterdns.key')
-CONFIG = Path('/etc/hexporn-v6/masterdns.toml')
-BACKUPS = Path('/var/backups/hexporn-v6/masterdns')
+STATE = Path('/etc/hometunnel-v6/masterdns.json')
+UNIT = Path('/etc/systemd/system/hometunnel-masterdns.service')
+BINARY = Path('/usr/local/libexec/hometunnel-masterdns')
+CLIENT = Path('/usr/local/libexec/hometunnel-masterdns-client')
+KEY = Path('/etc/hometunnel-v6/masterdns.key')
+CONFIG = Path('/etc/hometunnel-v6/masterdns.toml')
+BACKUPS = Path('/var/backups/hometunnel-v6/masterdns')
 PRIVATE = '127.0.0.1:15354'
 FILES = (STATE, UNIT, BINARY, CLIENT, KEY, CONFIG, d.CONFIG, d.BINARY, d.STATE)
 
@@ -97,10 +97,10 @@ def bundled_build():
     package = ROOT / 'masterdns-prebuilt'
     pin = json.loads((package / 'pin.json').read_text())
     archive = package / 'linux-amd64.zip'
-    expected = {'masterdns-server', 'masterdns-client', 'hexporn-dns-dispatch', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'BUILD.txt'}
+    expected = {'masterdns-server', 'masterdns-client', 'hometunnel-dns-dispatch', 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'BUILD.txt'}
     if pin.get('commit') != COMMIT or set(pin['files']) != expected or d.sha(archive) != pin['archiveSHA256']:
         raise ValueError('MasterDNS prebuilt manifest/archive integrity failed')
-    destination = Path('/var/cache/hexporn-masterdns') / pin['archiveSHA256'][:16]
+    destination = Path('/var/cache/hometunnel-masterdns') / pin['archiveSHA256'][:16]
     destination.mkdir(parents=True, exist_ok=True, mode=0o700)
     with zipfile.ZipFile(archive) as z:
         if set(z.namelist()) != expected or len(z.namelist()) != len(expected):
@@ -181,9 +181,9 @@ def audit():
     wanted = {'domain': data['domain'], 'target': PRIVATE}
     if len(config['routes']) != 3 or config['routes'][-1] != wanted:
         raise ValueError('MasterDNS route changed')
-    d.run('systemctl', 'is-enabled', '--quiet', 'hexporn-masterdns.service')
-    d.run('systemctl', 'is-active', '--quiet', 'hexporn-masterdns.service')
-    d.wait_owned('hexporn-masterdns.service', PRIVATE)
+    d.run('systemctl', 'is-enabled', '--quiet', 'hometunnel-masterdns.service')
+    d.run('systemctl', 'is-active', '--quiet', 'hometunnel-masterdns.service')
+    d.wait_owned('hometunnel-masterdns.service', PRIVATE)
     if host_pin() != data['sshHostKeyPin']:
         raise ValueError('SSH22 host key changed; do not silently re-export a new pin')
     probe(data, dispatch['listen'])
@@ -230,8 +230,8 @@ def rollback(path, internal=False):
         d.unchanged(saved['protected'])
         if data['phase'] == 'active':
             d.audit_record(json.loads(d.STATE.read_text()), streams=False)
-    d.run('systemctl', 'stop', 'hexporn-dns-dispatch.service', 'hexporn-masterdns.service', check=False)
-    d.run('systemctl', 'disable', 'hexporn-masterdns.service', check=False)
+    d.run('systemctl', 'stop', 'hometunnel-dns-dispatch.service', 'hometunnel-masterdns.service', check=False)
+    d.run('systemctl', 'disable', 'hometunnel-masterdns.service', check=False)
     for name, meta in saved['files'].items():
         target = Path(name)
         if meta is None:
@@ -240,7 +240,7 @@ def rollback(path, internal=False):
         else:
             d.atomic(target, (path / meta['file']).read_bytes(), meta['mode'])
     d.run('systemctl', 'daemon-reload')
-    d.run('systemctl', 'restart', 'hexporn-dns-dispatch.service')
+    d.run('systemctl', 'restart', 'hometunnel-dns-dispatch.service')
     d.audit_record(json.loads(d.STATE.read_text()))
     print('Previous two-route dispatcher restored; MasterDNS removed. DNSTT and Slipstream identities retained.')
 
@@ -295,7 +295,7 @@ def install(args):
     with tempfile.TemporaryDirectory() as temp:
         test = Path(temp) / 'dispatcher.json'
         test.write_text(json.dumps(config))
-        d.run(build / 'hexporn-dns-dispatch', '--config', test, '--check')
+        d.run(build / 'hometunnel-dns-dispatch', '--config', test, '--check')
     pin = host_pin()
     unit = unit_text()
     BACKUPS.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -320,15 +320,15 @@ def install(args):
         bodies = [(BINARY, (build / 'masterdns-server').read_bytes(), 0o755),
                   (CLIENT, (build / 'masterdns-client').read_bytes(), 0o755),
                   (KEY, secrets.token_hex(16).encode(), 0o600), (UNIT, unit.encode(), 0o644),
-                  (CONFIG, server_config(zone, '/run/credentials/hexporn-masterdns.service/transport.key').encode(), 0o600)]
+                  (CONFIG, server_config(zone, '/run/credentials/hometunnel-masterdns.service/transport.key').encode(), 0o600)]
         for path, body, mode in bodies:
             d.atomic(path, body, mode)
         d.run('systemctl', 'daemon-reload')
-        d.run('systemctl', 'enable', '--now', 'hexporn-masterdns.service')
-        d.wait_owned('hexporn-masterdns.service', PRIVATE)
+        d.run('systemctl', 'enable', '--now', 'hometunnel-masterdns.service')
+        d.wait_owned('hometunnel-masterdns.service', PRIVATE)
         probe(data, PRIVATE)  # Prove private backend before public cutover.
-        d.run('systemctl', 'stop', 'hexporn-dns-dispatch.service')
-        d.atomic(d.BINARY, (build / 'hexporn-dns-dispatch').read_bytes(), 0o755)
+        d.run('systemctl', 'stop', 'hometunnel-dns-dispatch.service')
+        d.atomic(d.BINARY, (build / 'hometunnel-dns-dispatch').read_bytes(), 0o755)
         d.atomic(d.CONFIG, json.dumps(config, indent=2).encode())
         for path in (d.BINARY, d.CONFIG):
             dispatch['installed'][str(path)] = d.sha(path)
@@ -336,7 +336,7 @@ def install(args):
         data['installed'] = {str(p): d.sha(p) for p in (UNIT, BINARY, CLIENT, KEY, CONFIG)}
         data['phase'] = 'active'
         d.atomic(STATE, json.dumps(data, indent=2).encode(), 0o600)
-        d.run('systemctl', 'restart', 'hexporn-dns-dispatch.service')
+        d.run('systemctl', 'restart', 'hometunnel-dns-dispatch.service')
         audit()
     except BaseException:
         rollback(backup, internal=True)
@@ -359,7 +359,7 @@ def main():
     os.umask(0o077)
     import fcntl
     # Same lock as dispatcher migration, preventing concurrent topology edits.
-    with open('/run/lock/hexporn-dns-dispatch.lock', 'w') as lock:
+    with open('/run/lock/hometunnel-dns-dispatch.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.action == 'install':
             install(args)

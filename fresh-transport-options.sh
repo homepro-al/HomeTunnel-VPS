@@ -67,8 +67,8 @@ fresh_transport_apply() {
 }
 
 fresh_transport_units() {
-  if [[ $install_slipstream == 1 ]]; then printf '%s\n' hexporn-slipstream hexporn-dns-dispatch; fi
-  if [[ $install_masterdns == 1 ]]; then printf '%s\n' hexporn-masterdns; fi
-  if [[ $install_icmp == 1 ]]; then printf '%s\n' hexporn-icmp; fi
+  if [[ $install_slipstream == 1 ]]; then printf '%s\n' hometunnel-slipstream hometunnel-dns-dispatch; fi
+  if [[ $install_masterdns == 1 ]]; then printf '%s\n' hometunnel-masterdns; fi
+  if [[ $install_icmp == 1 ]]; then printf '%s\n' hometunnel-icmp; fi
   return 0
 }

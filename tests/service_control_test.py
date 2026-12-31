@@ -34,7 +34,7 @@ class ServiceControlTest(unittest.TestCase):
             dropin=self.units/(unit+'.d')/'95-eng-operator-stop.conf'
             self.assertIn('ConditionPathExists=!',dropin.read_text())
             self.assertEqual([c for c in self.calls if c[1]=='stop'],[('systemctl','stop',unit)])
-            self.assertNotIn('ssh.service',str(self.calls));self.assertNotIn('hexporn-slowdns.service',str(self.calls))
+            self.assertNotIn('ssh.service',str(self.calls));self.assertNotIn('hometunnel-slowdns.service',str(self.calls))
             m.control('start',key,self.state)
             self.assertFalse(marker.exists());self.assertFalse(dropin.exists())
             self.assertIn(('systemctl','enable','--now',unit),self.calls)
@@ -42,7 +42,7 @@ class ServiceControlTest(unittest.TestCase):
         (self.state/'bhttp2-state.json').write_text('{}')
         m.control('stop','bhttp',self.state)
         stops=[c[-1] for c in self.calls if c[1]=='stop']
-        self.assertEqual(stops,['hexporn-bhttp-mux.service','hexporn-bhttp2.service','hexporn-bhttp.service'])
+        self.assertEqual(stops,['hometunnel-bhttp-mux.service','hometunnel-bhttp2.service','hometunnel-bhttp.service'])
         self.calls.clear();m.control('start','bhttp',self.state)
         self.assertEqual([c[-1] for c in self.calls if c[1]=='enable'],list(reversed(stops)))
     def test_foreign_dropin_refused(self):
@@ -52,7 +52,7 @@ class ServiceControlTest(unittest.TestCase):
         self.assertFalse(any(c[1]=='stop' for c in self.calls))
     def test_health_and_menu_refresh_honor_stop_intent(self):
         self.assertIn('stopped-services/$unit',(ROOT/'service-health-v6.sh').read_text(encoding='utf-8'))
-        self.assertIn('stopped-services/$stopped_unit',(ROOT/'enable-hexporn-services.sh').read_text(encoding='utf-8'))
+        self.assertIn('stopped-services/$stopped_unit',(ROOT/'enable-hometunnel-services.sh').read_text(encoding='utf-8'))
     def test_unknown_service_rejected(self):
         with self.assertRaises(ValueError):m.control('stop','ssh',self.state)
 
@@ -72,7 +72,7 @@ class ServiceControlTest(unittest.TestCase):
                 self.assertEqual(m.summary('bhttp',self.state),expected)
                 self.assertTrue(all(c.args[1] in ('cat','is-active') for c in calls.call_args_list))
         def partial(*args,**kwargs):
-            return types.SimpleNamespace(returncode=0,stdout='active' if args[-1]=='hexporn-bhttp.service' else 'inactive')
+            return types.SimpleNamespace(returncode=0,stdout='active' if args[-1]=='hometunnel-bhttp.service' else 'inactive')
         with patch.object(m,'run',side_effect=partial):self.assertEqual(m.summary('bhttp',self.state),'Parcialmente activo')
 
 if __name__=='__main__':unittest.main()

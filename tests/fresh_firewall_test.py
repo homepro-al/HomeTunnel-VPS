@@ -18,8 +18,8 @@ class FreshFirewallTest(unittest.TestCase):
             return subprocess.run([BASH, script.as_posix()], capture_output=True, timeout=10)
 
     def test_cleanup_runs_after_services_and_before_postflight(self):
-        source = (ROOT / "install-hexporn.sh").read_text(encoding="utf-8")
-        start = source.index("note 'Enabling every installed Hexporn service")
+        source = (ROOT / "install-hometunnel.sh").read_text(encoding="utf-8")
+        start = source.index("note 'Enabling every installed HomeTunnel service")
         end = source.index("\nrequired_units=", start)
         section = source[start:end]
         self.assertGreater(start, source.index('bash "$script_dir/udp-custom-install.sh"'))
@@ -53,7 +53,7 @@ class FreshFirewallTest(unittest.TestCase):
     def test_postflight_checks_renewal_timer_only_for_managed_acme_or_legacy_certificates(self):
         source = (ROOT / "postflight-v6.sh").read_text(encoding="utf-8")
         section = source[source.index('runtime_env='):source.index('[[ $failed -eq 0 ]]')]
-        for cert, timer_required in (("/etc/hexporn-v6/self-signed/example.test/fullchain.pem", False),
+        for cert, timer_required in (("/etc/hometunnel-v6/self-signed/example.test/fullchain.pem", False),
                                      ("/etc/letsencrypt/live/example.test/fullchain.pem", True),
                                      ("/etc/certificates/main.crt", True)):
             with tempfile.TemporaryDirectory() as directory:

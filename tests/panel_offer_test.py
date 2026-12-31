@@ -35,7 +35,7 @@ class PanelOfferTest(unittest.TestCase):
         self.assertIn('VPN installation remains available', self.run_offer('y\n', 1))
 
     def test_offer_runs_after_required_services_validation(self):
-        source = (ROOT / 'install-hexporn.sh').read_text()
+        source = (ROOT / 'install-hometunnel.sh').read_text()
         self.assertGreater(source.index('bash "$script_dir/offer-panel.sh"'), source.index('services failed to start:'))
 
 

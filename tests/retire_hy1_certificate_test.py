@@ -13,14 +13,14 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class RetireCertificateTest(unittest.TestCase):
     def test_owned_service_is_backed_up_removed_and_idempotent(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp);state=root/'etc/hexporn-hy1-cert';state.mkdir(parents=True)
-            binary=root/'usr/local/libexec/hexporn-hy1-cert';binary.parent.mkdir(parents=True);binary.write_bytes(b'engine')
+            root=Path(tmp);state=root/'etc/hometunnel-hy1-cert';state.mkdir(parents=True)
+            binary=root/'usr/local/libexec/hometunnel-hy1-cert';binary.parent.mkdir(parents=True);binary.write_bytes(b'engine')
             (state/'settings.json').write_text(json.dumps({'owner':'eng-hy1-cert','binarySHA256':hashlib.sha256(b'engine').hexdigest()}))
             (state/'private').mkdir();(state/'private/key').write_text('secret')
             units=root/'etc/systemd/system';units.mkdir(parents=True)
             for unit in m.UNITS:
                 marker='# ENG-HY1-CERT-HOP' if 'hop.' in unit else '# ENG-HY1-CERT'
-                (units/unit).write_text(marker+'\n# StateDirectory=/etc/hexporn-hy1-cert\n')
+                (units/unit).write_text(marker+'\n# StateDirectory=/etc/hometunnel-hy1-cert\n')
             password=root/'etc/hysteria1/config.json';password.parent.mkdir();password.write_text('legacy')
             with patch.object(m,'table_present',return_value=False),patch.object(m.shutil,'which',return_value='/usr/bin/nft'),patch.object(m,'run',return_value='') as calls:
                 backup=m.retire(root=root)
@@ -40,7 +40,7 @@ class RetireCertificateTest(unittest.TestCase):
         with patch.object(m.shutil,'which',return_value='nft'),patch.object(m,'run',side_effect=[json.dumps({'nftables':[{'table':{'family':'ip','name':m.TABLE}}]}),'table ip eng_hy1_cert_hop {}']):
             with self.assertRaisesRegex(ValueError,'unowned'):m.table_present()
     def test_only_retirement_references_remain(self):
-        for name in ['menu-v6.sh','enable-hexporn-services.sh','service-health-v6.sh','protocol-health-v6.sh','maintenance-v6.sh','README.md']:
+        for name in ['menu-v6.sh','enable-hometunnel-services.sh','service-health-v6.sh','protocol-health-v6.sh','maintenance-v6.sh','README.md']:
             self.assertNotIn('hy1-cert',(ROOT/name).read_text(encoding='utf-8'))
         self.assertFalse((ROOT/'hy1cert').exists())
         self.assertTrue((ROOT/'hysteria1-accounts.sh').exists())

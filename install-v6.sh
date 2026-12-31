@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 domain="${V6_DOMAIN:-}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-backup_root="/var/backups/hexporn-v6"
+backup_root="/var/backups/hometunnel-v6"
 
 die() { echo "v6 bootstrap: $*" >&2; exit 1; }
 

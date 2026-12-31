@@ -12,7 +12,7 @@ import io
 spec = importlib.util.spec_from_file_location('dns_dispatch', Path(__file__).resolve().parents[1] / 'dns-dispatch.py')
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-SLOW = '[Service]\nEnvironment=HEXPORN_SLOWDNS_MTU=1232\nExecStart=/etc/slowdns/sldns-server -mtu ${HEXPORN_SLOWDNS_MTU} -udp 192.0.2.4:53 -privkey-file /etc/slowdns/server.key ns.example.com 127.0.0.1:22\n'
+SLOW = '[Service]\nEnvironment=HOMETUNNEL_SLOWDNS_MTU=1232\nExecStart=/etc/slowdns/sldns-server -mtu ${HOMETUNNEL_SLOWDNS_MTU} -udp 192.0.2.4:53 -privkey-file /etc/slowdns/server.key ns.example.com 127.0.0.1:22\n'
 
 
 class MigrationTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class MigrationTests(unittest.TestCase):
     def test_listener_only_replacement_preserves_identity_mtu_backend(self):
         record = m.parse_slow(SLOW)
         self.assertEqual(record['privateExec'], record['exec'].replace('192.0.2.4:53', '127.0.0.1:15353'))
-        self.assertIn('${HEXPORN_SLOWDNS_MTU}', record['privateExec'])
+        self.assertIn('${HOMETUNNEL_SLOWDNS_MTU}', record['privateExec'])
         self.assertTrue(record['privateExec'].endswith('/etc/slowdns/server.key ns.example.com 127.0.0.1:22'))
 
     def test_unknown_unit_overrides_or_wildcard_fail_closed(self):
@@ -101,9 +101,9 @@ class MigrationTests(unittest.TestCase):
         calls = []
         def command(*args, **kwargs):
             calls.append(args)
-            if args[:2] == ('systemctl', 'cat') and args[2] != 'hexporn-slowdns.service':
+            if args[:2] == ('systemctl', 'cat') and args[2] != 'hometunnel-slowdns.service':
                 return subprocess.CompletedProcess(args, 1, '', 'not installed')
-            output = SLOW if args[:3] == ('systemctl', 'cat', 'hexporn-slowdns.service') else ''
+            output = SLOW if args[:3] == ('systemctl', 'cat', 'hometunnel-slowdns.service') else ''
             if args[:2] == ('nft', 'list'):
                 output = 'iifname "eth0" udp dport { 53, 443, 1194, 4000 } accept'
             return subprocess.CompletedProcess(args, 0, output, '')
@@ -119,7 +119,7 @@ class MigrationTests(unittest.TestCase):
             m.apply(args)
             self.assertTrue(m.STATE.exists())
             self.assertIn('127.0.0.1:15353', m.DROPIN.read_text())
-            self.assertEqual([a for a in calls if a[:2] == ('systemctl', 'restart')], [('systemctl', 'restart', 'hexporn-slowdns.service')])
+            self.assertEqual([a for a in calls if a[:2] == ('systemctl', 'restart')], [('systemctl', 'restart', 'hometunnel-slowdns.service')])
             calls.clear()
             m.apply(args)
             self.assertFalse(any('restart' in a or 'enable' in a for a in calls))
@@ -137,7 +137,7 @@ class MigrationTests(unittest.TestCase):
             self.assertFalse(m.DROPIN.exists())
             self.assertFalse(m.UNIT.exists())
             self.assertEqual(unrelated.read_text(), 'keep')
-            self.assertEqual(sum(a == ('systemctl', 'restart', 'hexporn-slowdns.service') for a in calls), 2)
+            self.assertEqual(sum(a == ('systemctl', 'restart', 'hometunnel-slowdns.service') for a in calls), 2)
             self.assertFalse(any(a[0] in ('iptables', 'nft') and 'list' not in a for a in calls))
 
     def test_rollback_and_repeat_rollback(self):
@@ -181,11 +181,11 @@ class MigrationTests(unittest.TestCase):
 
     def test_boot_units_have_capability_and_ordering_without_net_admin(self):
         unit = m.dispatcher_unit()
-        self.assertIn('After=network-online.target hexporn-v6-udp-routing.service hexporn-slowdns.service hexporn-slipstream.service', unit)
+        self.assertIn('After=network-online.target hometunnel-v6-udp-routing.service hometunnel-slowdns.service hometunnel-slipstream.service', unit)
         self.assertIn('DynamicUser=yes', unit)
         self.assertIn('AmbientCapabilities=CAP_NET_BIND_SERVICE', unit)
         self.assertNotIn('CAP_NET_ADMIN', unit)
-        self.assertNotIn('Requires=hexporn-slipstream', unit)
+        self.assertNotIn('Requires=hometunnel-slipstream', unit)
 
     def test_interrupted_marker_can_be_rolled_back_with_missing_planned_file(self):
         import json

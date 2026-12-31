@@ -9,15 +9,15 @@ case "${1:-}" in
  apply)
   sysctl -q -w net.ipv4.ip_forward=1
   {
-   if nft list table ip hexporn_v6_wg >/dev/null 2>&1; then echo 'delete table ip hexporn_v6_wg'; fi
+   if nft list table ip hometunnel_v6_wg >/dev/null 2>&1; then echo 'delete table ip hometunnel_v6_wg'; fi
    cat <<EOF
-table ip hexporn_v6_wg {
+table ip hometunnel_v6_wg {
  chain forward { type filter hook forward priority filter; policy accept; iifname "wg0" accept; oifname "wg0" ct state established,related accept; }
  chain postrouting { type nat hook postrouting priority srcnat; policy accept; ip saddr 10.0.0.0/24 oifname "$iface" masquerade; }
 }
 EOF
   } | nft -f -
   ;;
- remove) if nft list table ip hexporn_v6_wg >/dev/null 2>&1; then nft delete table ip hexporn_v6_wg; fi ;;
+ remove) if nft list table ip hometunnel_v6_wg >/dev/null 2>&1; then nft delete table ip hometunnel_v6_wg; fi ;;
  *) echo 'usage: wireguard-nat.sh {apply|remove}' >&2; exit 2 ;;
 esac

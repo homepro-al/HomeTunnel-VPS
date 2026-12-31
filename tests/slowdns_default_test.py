@@ -14,7 +14,7 @@ class SlowdnsDefaultTest(unittest.TestCase):
     def installer(self, existing=False, build_ok=True):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
-            state = base / 'etc/hexporn-v6'
+            state = base / 'etc/hometunnel-v6'
             state.mkdir(parents=True)
             (state / 'service-options.env').write_text('V6_SLOWDNS_NS=ns.example.org\n')
             (base / 'etc/systemd/system').mkdir(parents=True)
@@ -23,7 +23,7 @@ class SlowdnsDefaultTest(unittest.TestCase):
                 binary.parent.mkdir()
                 binary.write_text('previous engine')
                 binary.chmod(0o755)
-                (base / 'etc/systemd/system/hexporn-slowdns.service').write_text('existing unit')
+                (base / 'etc/systemd/system/hometunnel-slowdns.service').write_text('existing unit')
             source = (ROOT / 'slowdns-install.sh').read_text()
             source = source.replace("[[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }", ':')
             source = source.replace('/etc/', base.as_posix() + '/etc/').replace('/var/cache/', base.as_posix() + '/cache/')
@@ -40,9 +40,9 @@ bash() {
   case "$1" in
     */slowdns-build.sh)
       BUILD_RESULT
-      mkdir -p 'BASE/cache/hexporn-dnstt/upstream-20260501'
-      printf 'tested engine' > 'BASE/cache/hexporn-dnstt/upstream-20260501/dnstt-server'
-      printf '{}' > 'BASE/cache/hexporn-dnstt/upstream-20260501/build.json';;
+      mkdir -p 'BASE/cache/hometunnel-dnstt/upstream-20260501'
+      printf 'tested engine' > 'BASE/cache/hometunnel-dnstt/upstream-20260501/dnstt-server'
+      printf '{}' > 'BASE/cache/hometunnel-dnstt/upstream-20260501/build.json';;
     */slowdns-keys.sh) echo KEYGEN; printf public > "$2/server.pub"; printf private > "$2/server.key";;
     */dnstt-ssh.sh) printf 'MIGRATE %s\\n' "$*";;
   esac
@@ -58,7 +58,7 @@ bash() {
         result, binary = self.installer()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(binary, 'tested engine')
-        self.assertIn(b'enable --now hexporn-slowdns.service', result.stdout)
+        self.assertIn(b'enable --now hometunnel-slowdns.service', result.stdout)
         self.assertNotIn(b'MIGRATE ', result.stdout)
 
     def test_existing_install_uses_transactional_activation(self):

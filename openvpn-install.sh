@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 domain="${V6_DOMAIN:-}"
 cert_file="${V6_CERT_FILE:-/etc/certificates/main.crt}"
@@ -20,7 +20,7 @@ if [[ ! -s /etc/openvpn/easy-rsa/pki/ca.crt ]]; then
   (
     cd /etc/openvpn/easy-rsa
     [[ -d pki ]] || ./easyrsa init-pki
-    EASYRSA_BATCH=1 EASYRSA_REQ_CN='hexporn OpenVPN CA' ./easyrsa build-ca nopass
+    EASYRSA_BATCH=1 EASYRSA_REQ_CN='hometunnel OpenVPN CA' ./easyrsa build-ca nopass
     EASYRSA_BATCH=1 ./easyrsa build-server-full server nopass
     openvpn --genkey secret /etc/openvpn/tls-crypt.key
   )
@@ -29,14 +29,14 @@ chmod 600 /etc/openvpn/easy-rsa/pki/private/server.key /etc/openvpn/tls-crypt.ke
 [[ -f "$state_dir/openvpn-users.json" ]] || printf '[]\n' > "$state_dir/openvpn-users.json"
 chmod 600 "$state_dir/openvpn-users.json"
 
-install -m 700 "$script_dir/openvpn-auth-policy.py" /usr/local/libexec/hexporn-v6-openvpn-password-policy.py
-cat > /usr/local/libexec/hexporn-v6-openvpn-auth <<'EOF'
+install -m 700 "$script_dir/openvpn-auth-policy.py" /usr/local/libexec/hometunnel-v6-openvpn-password-policy.py
+cat > /usr/local/libexec/hometunnel-v6-openvpn-auth <<'EOF'
 #!/usr/bin/env bash
-exec /usr/local/libexec/hexporn-v6-openvpn-password-policy.py password-only "$@"
+exec /usr/local/libexec/hometunnel-v6-openvpn-password-policy.py password-only "$@"
 EOF
-chmod 700 /usr/local/libexec/hexporn-v6-openvpn-auth
+chmod 700 /usr/local/libexec/hometunnel-v6-openvpn-auth
 
-cat > /etc/openvpn/server/hexporn-tcp.conf <<'EOF'
+cat > /etc/openvpn/server/hometunnel-tcp.conf <<'EOF'
 local 127.0.0.1
 port 11940
 proto tcp-server
@@ -54,7 +54,7 @@ ecdh-curve prime256v1
 tls-crypt /etc/openvpn/tls-crypt.key
 data-ciphers AES-256-GCM:AES-128-GCM
 script-security 2
-auth-user-pass-verify /usr/local/libexec/hexporn-v6-openvpn-auth via-file
+auth-user-pass-verify /usr/local/libexec/hometunnel-v6-openvpn-auth via-file
 verify-client-cert none
 username-as-common-name
 # Permit concurrent authenticated devices sharing one ENG account.
@@ -69,8 +69,8 @@ sed \
   -e 's/^proto tcp-server$/proto udp/' \
   -e 's/^dev tun-ovpn-tcp$/dev tun-ovpn-udp/' \
   -e 's/^server 10\.8\.0\.0 255\.255\.255\.0$/server 10.9.0.0 255.255.255.0/' \
-  /etc/openvpn/server/hexporn-tcp.conf > /etc/openvpn/server/hexporn-udp.conf
-chmod 600 /etc/openvpn/server/hexporn-*.conf
+  /etc/openvpn/server/hometunnel-tcp.conf > /etc/openvpn/server/hometunnel-udp.conf
+chmod 600 /etc/openvpn/server/hometunnel-*.conf
 
 # TunnelGuard/OpenVPN3 uses one universal TCP profile; its server page supplies
 # the per-user credentials and chooses TCP, SSL Direct, or SSL Payload.
@@ -95,8 +95,8 @@ $(cat /etc/openvpn/tls-crypt.key)
 EOF
 chmod 600 /etc/openvpn/client-template.ovpn
 
-install -d -m 755 /usr/local/lib/hexporn-v6
-cat > /usr/local/lib/hexporn-v6/openvpn-tcp-gateway.js <<'EOF'
+install -d -m 755 /usr/local/lib/hometunnel-v6
+cat > /usr/local/lib/hometunnel-v6/openvpn-tcp-gateway.js <<'EOF'
 const net=require('net');
 const methods=/^(GET|POST|CONNECT|HEAD|PUT|OPTIONS|PATCH|DELETE|TRACE) /;
 const close=s=>{if(s&&!s.destroyed)s.destroy()};
@@ -104,15 +104,15 @@ const end=b=>{let n=b.indexOf('\r\n\r\n');return n>=0?n+4:((n=b.indexOf('\n\n'))
 const bridge=(c,first)=>{const u=net.connect(11940,'127.0.0.1');let t=setTimeout(()=>close(u),15000);u.once('connect',()=>{clearTimeout(t);if(first.length)u.write(first);c.pipe(u);u.pipe(c)});c.on('error',()=>close(u));c.on('close',()=>close(u));u.on('error',()=>close(c));u.on('close',()=>close(c))};
 net.createServer(c=>{c.setNoDelay(true);c.on('error',()=>{});let b=Buffer.alloc(0),done=false,t=setTimeout(()=>close(c),15000),blocks=0;const decide=first=>{if(done)return;done=true;clearTimeout(t);c.removeListener('data',read);bridge(c,first)};const read=d=>{if(done)return;b=Buffer.concat([b,d]);if(b.length>65536)return close(c);while(!done){if(!methods.test(b.toString('latin1',0,Math.min(b.length,16))))return decide(b);const n=end(b);if(n<0)return;if(++blocks>16)return close(c);b=b.subarray(n);if(!b.length)return}};c.on('data',read)}).on('error',()=>{}).listen(1194,'0.0.0.0');
 EOF
-cat > /usr/local/lib/hexporn-v6/openvpn-bshield.js <<'EOF'
+cat > /usr/local/lib/hometunnel-v6/openvpn-bshield.js <<'EOF'
 const http=require('http'),net=require('net');
 const close=s=>{if(s&&!s.destroyed)s.destroy()};
 const token=(v,t)=>String(v||'').split(',').some(x=>x.trim().toLowerCase()===t);
 http.createServer({maxHeaderSize:65536}).on('upgrade',(r,s,h)=>{s.on('error',()=>{});if(r.method!=='GET'||r.url!=='/openvpn'||!token(r.headers.connection,'upgrade')||!token(r.headers.upgrade,'websocket')){s.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');return}const u=net.connect(11940,'127.0.0.1');let t=setTimeout(()=>close(u),15000);u.once('connect',()=>{clearTimeout(t);s.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');if(h.length)u.write(h);s.pipe(u);u.pipe(s)});s.on('close',()=>close(u));u.on('error',()=>close(s));u.on('close',()=>close(s))}).on('clientError',(_,s)=>close(s)).listen(10081,'127.0.0.1');
 EOF
-cat > /etc/openvpn/hexporn-stunnel.conf <<EOF
+cat > /etc/openvpn/hometunnel-stunnel.conf <<EOF
 foreground = yes
-pid = /run/hexporn-openvpn-stunnel.pid
+pid = /run/hometunnel-openvpn-stunnel.pid
 cert = $cert_file
 key = $key_file
 client = no
@@ -126,16 +126,16 @@ TIMEOUTclose = 0
 accept = 0.0.0.0:8433
 connect = 127.0.0.1:1194
 EOF
-chmod 600 /etc/openvpn/hexporn-stunnel.conf
+chmod 600 /etc/openvpn/hometunnel-stunnel.conf
 
 for type in tcp udp; do
-  cat > "/etc/systemd/system/hexporn-openvpn-$type.service" <<EOF
+  cat > "/etc/systemd/system/hometunnel-openvpn-$type.service" <<EOF
 [Unit]
-Description=hexporn OpenVPN $type
-After=network-online.target hexporn-openvpn-nat.service
-Requires=hexporn-openvpn-nat.service
+Description=hometunnel OpenVPN $type
+After=network-online.target hometunnel-openvpn-nat.service
+Requires=hometunnel-openvpn-nat.service
 [Service]
-ExecStart=/usr/sbin/openvpn --config /etc/openvpn/server/hexporn-$type.conf
+ExecStart=/usr/sbin/openvpn --config /etc/openvpn/server/hometunnel-$type.conf
 Restart=on-failure
 RestartSec=2
 LimitNOFILE=1048576
@@ -143,65 +143,65 @@ LimitNOFILE=1048576
 WantedBy=multi-user.target
 EOF
 done
-cat > /etc/systemd/system/hexporn-openvpn-gateway.service <<'EOF'
+cat > /etc/systemd/system/hometunnel-openvpn-gateway.service <<'EOF'
 [Unit]
-Description=hexporn OpenVPN public TCP gateway
-After=hexporn-openvpn-tcp.service
-Requires=hexporn-openvpn-tcp.service
+Description=hometunnel OpenVPN public TCP gateway
+After=hometunnel-openvpn-tcp.service
+Requires=hometunnel-openvpn-tcp.service
 [Service]
-ExecStart=/usr/bin/node /usr/local/lib/hexporn-v6/openvpn-tcp-gateway.js
+ExecStart=/usr/bin/node /usr/local/lib/hometunnel-v6/openvpn-tcp-gateway.js
 Restart=on-failure
 RestartSec=2
 LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 EOF
-cat > /etc/systemd/system/hexporn-openvpn-bshield.service <<'EOF'
+cat > /etc/systemd/system/hometunnel-openvpn-bshield.service <<'EOF'
 [Unit]
-Description=hexporn OpenVPN HTTP upgrade bridge
-After=hexporn-openvpn-tcp.service
-Requires=hexporn-openvpn-tcp.service
+Description=hometunnel OpenVPN HTTP upgrade bridge
+After=hometunnel-openvpn-tcp.service
+Requires=hometunnel-openvpn-tcp.service
 [Service]
-ExecStart=/usr/bin/node /usr/local/lib/hexporn-v6/openvpn-bshield.js
+ExecStart=/usr/bin/node /usr/local/lib/hometunnel-v6/openvpn-bshield.js
 Restart=on-failure
 RestartSec=2
 LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 EOF
-cat > /etc/systemd/system/hexporn-openvpn-stunnel.service <<'EOF'
+cat > /etc/systemd/system/hometunnel-openvpn-stunnel.service <<'EOF'
 [Unit]
-Description=hexporn OpenVPN TLS transport
-After=hexporn-openvpn-gateway.service
-Requires=hexporn-openvpn-gateway.service
+Description=hometunnel OpenVPN TLS transport
+After=hometunnel-openvpn-gateway.service
+Requires=hometunnel-openvpn-gateway.service
 [Service]
-ExecStart=/usr/bin/stunnel4 /etc/openvpn/hexporn-stunnel.conf
+ExecStart=/usr/bin/stunnel4 /etc/openvpn/hometunnel-stunnel.conf
 Restart=on-failure
 RestartSec=2
 LimitNOFILE=1048576
 [Install]
 WantedBy=multi-user.target
 EOF
-cat > /etc/systemd/system/hexporn-openvpn-nat.service <<'EOF'
+cat > /etc/systemd/system/hometunnel-openvpn-nat.service <<'EOF'
 [Unit]
-Description=hexporn OpenVPN forwarding and NAT
+Description=hometunnel OpenVPN forwarding and NAT
 After=network-online.target
-Before=hexporn-openvpn-tcp.service hexporn-openvpn-udp.service hexporn-openvpn-gateway.service
+Before=hometunnel-openvpn-tcp.service hometunnel-openvpn-udp.service hometunnel-openvpn-gateway.service
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/hexporn-v6-openvpn-nat apply
-ExecStop=/usr/local/libexec/hexporn-v6-openvpn-nat remove
+ExecStart=/usr/local/libexec/hometunnel-v6-openvpn-nat apply
+ExecStop=/usr/local/libexec/hometunnel-v6-openvpn-nat remove
 RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
 EOF
-cat > /usr/local/libexec/hexporn-v6-openvpn-nat <<'EOF'
+cat > /usr/local/libexec/hometunnel-v6-openvpn-nat <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 iface="$(ip -4 route show default | awk '/default/ {print $5;exit}')"
 case "${1:-}" in
- apply) sysctl -q -w net.ipv4.ip_forward=1; nft delete table ip hexporn_v6_ovpn 2>/dev/null||true; nft -f - <<EOF_NFT
-table ip hexporn_v6_ovpn {
+ apply) sysctl -q -w net.ipv4.ip_forward=1; nft delete table ip hometunnel_v6_ovpn 2>/dev/null||true; nft -f - <<EOF_NFT
+table ip hometunnel_v6_ovpn {
  chain forward {
   type filter hook forward priority filter; policy accept;
   ip saddr { 10.8.0.0/24, 10.9.0.0/24 } oifname "$iface" accept
@@ -214,8 +214,8 @@ table ip hexporn_v6_ovpn {
 }
 EOF_NFT
  ;;
- remove) nft delete table ip hexporn_v6_ovpn 2>/dev/null||true;; *) exit 2;; esac
+ remove) nft delete table ip hometunnel_v6_ovpn 2>/dev/null||true;; *) exit 2;; esac
 EOF
-chmod 700 /usr/local/libexec/hexporn-v6-openvpn-nat
+chmod 700 /usr/local/libexec/hometunnel-v6-openvpn-nat
 systemctl daemon-reload
 echo 'OpenVPN UDP 1194, TCP 1194, TLS 8433, and /openvpn bridge are installed but not enabled.'

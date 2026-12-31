@@ -8,21 +8,21 @@ import socket
 import struct
 import subprocess
 
-ROOT = Path('/usr/local/lib/hexporn-v6')
-SOCKET = '/run/hexporn-panel/control.sock'
-STATE = Path('/etc/hexporn-v6')
+ROOT = Path('/usr/local/lib/hometunnel-v6')
+SOCKET = '/run/hometunnel-panel/control.sock'
+STATE = Path('/etc/hometunnel-v6')
 LIMIT = 65536
 PROTOCOLS = ('ssh', 'certificate', 'udp-custom', 'hysteria1', 'hysteria2',
              'zivpn', 'openvpn', 'openvpn-fastdns', 'wireguard', 'vless', 'vmess', 'trojan',
              'shadowsocks', 'combined')
 XRAY = PROTOCOLS[-5:]
-SERVICES = ('ssh', 'nginx', 'haproxy', 'hexporn-v6-ssh-backend',
-            'hexporn-v6-sshws', 'hexporn-v6-payloadgate', 'hexporn-v6-tlsmux',
-            'hexporn-slowdns', 'hexporn-udp-custom', 'hexporn-socksip',
-            'hexporn-socksip-network', 'hexporn-hcr', 'hexporn-hcr-tls',
-            'hexporn-bhttp', 'hysteria1-server', 'hysteria2-server',
-            'zivpn', 'wg-quick@wg0', 'hexporn-fastdns', 'hexporn-openvpn-udp',
-            'hexporn-openvpn-tcp', 'hexporn-xray')
+SERVICES = ('ssh', 'nginx', 'haproxy', 'hometunnel-v6-ssh-backend',
+            'hometunnel-v6-sshws', 'hometunnel-v6-payloadgate', 'hometunnel-v6-tlsmux',
+            'hometunnel-slowdns', 'hometunnel-udp-custom', 'hometunnel-socksip',
+            'hometunnel-socksip-network', 'hometunnel-hcr', 'hometunnel-hcr-tls',
+            'hometunnel-bhttp', 'hysteria1-server', 'hysteria2-server',
+            'zivpn', 'wg-quick@wg0', 'hometunnel-fastdns', 'hometunnel-openvpn-udp',
+            'hometunnel-openvpn-tcp', 'hometunnel-xray')
 
 
 def run(argv, stdin=''):
@@ -133,8 +133,8 @@ def serve():
     import grp
     if os.geteuid() != 0:
         raise SystemExit('Run helper as root')
-    uid = pwd.getpwnam('hexporn-panel').pw_uid
-    gid = grp.getgrnam('hexporn-panel').gr_gid
+    uid = pwd.getpwnam('hometunnel-panel').pw_uid
+    gid = grp.getgrnam('hometunnel-panel').gr_gid
     path = Path(SOCKET)
     path.unlink(missing_ok=True)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:

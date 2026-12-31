@@ -4,12 +4,12 @@ bhttp_port_available() {
   local port="$1" sockets pids pid owner allowed=' '
   sockets=$(ss -H -ltnp "( sport = :$port )") || return 1
   [[ -n $sockets ]] || return 0
-  for owner in hexporn-bhttp.service hexporn-bhttp-alt.service hexporn-bhttp-mux.service; do
+  for owner in hometunnel-bhttp.service hometunnel-bhttp-alt.service hometunnel-bhttp-mux.service; do
     pid=$(systemctl show "$owner" -p MainPID --value 2>/dev/null || true)
     [[ $pid =~ ^[1-9][0-9]*$ ]] && allowed+="$pid "
   done
-  if [[ $port == 8180 ]] && systemctl is-active --quiet hexporn-bhttp-alt.socket; then
-    if systemctl show hexporn-bhttp-alt.socket -p Listen --value | grep -Eq '(^|[[:space:]])(0\.0\.0\.0:|\[::\]:|\*:)?8180([[:space:]]|$)'; then
+  if [[ $port == 8180 ]] && systemctl is-active --quiet hometunnel-bhttp-alt.socket; then
+    if systemctl show hometunnel-bhttp-alt.socket -p Listen --value | grep -Eq '(^|[[:space:]])(0\.0\.0\.0:|\[::\]:|\*:)?8180([[:space:]]|$)'; then
       allowed+='1 '
     fi
   fi

@@ -3,7 +3,7 @@
 # authoritative client artifact; wireguard:// links mirror their client settings.
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 # Serialize the complete read/modify/render transaction, including expiry jobs.
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 install -d -m 700 "$state_dir"
@@ -135,7 +135,7 @@ case "$action" in
     # The cron/migration helper is copied to libexec without UI companions.
     # Only interactive listing needs the formatter; other actions stay standalone.
     ui_file="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ui-v6.sh"
-    [[ -r "$ui_file" ]] || ui_file=/usr/local/lib/hexporn-v6/ui-v6.sh
+    [[ -r "$ui_file" ]] || ui_file=/usr/local/lib/hometunnel-v6/ui-v6.sh
     source "$ui_file"
     jq -r '.[] | [.name,.ip,.expiresAt] | @tsv' "$store" | ui_table NAME,ADDRESS,EXPIRES ;;
   config) name="${2:-}"; [[ -f "$client_dir/$name.conf" ]] || die 'account/config not found'; cat "$client_dir/$name.conf" ;;

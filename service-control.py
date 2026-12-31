@@ -10,24 +10,24 @@ import sys
 
 UNIT_DIR=Path('/etc/systemd/system')
 GROUPS={
- 'bhttp':('frontend compartido BHTTP v1/v2','hexporn-bhttp.service hexporn-bhttp2.service hexporn-bhttp-mux.service'),
- 'bhttp1':('backend BHTTP v1','hexporn-bhttp.service'),
- 'bhttp2':('solo backend BHTTP v2','hexporn-bhttp2.service'),
- 'slipstream':('backend Slipstream','hexporn-slipstream.service'),
+ 'bhttp':('frontend compartido BHTTP v1/v2','hometunnel-bhttp.service hometunnel-bhttp2.service hometunnel-bhttp-mux.service'),
+ 'bhttp1':('backend BHTTP v1','hometunnel-bhttp.service'),
+ 'bhttp2':('solo backend BHTTP v2','hometunnel-bhttp2.service'),
+ 'slipstream':('backend Slipstream','hometunnel-slipstream.service'),
  'hysteria1':('Hysteria 1','hysteria1-server.service'),
  'zivpn':('ZiVPN','zivpn.service'),
- 'udpcustom':('UDP Custom','hexporn-udp-custom.service'),
- 'fastdns':('FAST DNS','hexporn-fastdns.service'),
- 'udpx':('UDPx','hexporn-udpx.service'),
- 'masterdns':('MasterDNS','hexporn-masterdns.service'),
- 'icmp':('ICMP + SSH experimental','hexporn-icmp.service'),
+ 'udpcustom':('UDP Custom','hometunnel-udp-custom.service'),
+ 'fastdns':('FAST DNS','hometunnel-fastdns.service'),
+ 'udpx':('UDPx','hometunnel-udpx.service'),
+ 'masterdns':('MasterDNS','hometunnel-masterdns.service'),
+ 'icmp':('ICMP + SSH experimental','hometunnel-icmp.service'),
 }
 
 def run(*args,check=True):return subprocess.run(list(args),check=check,capture_output=True,text=True)
 
 def group_units(group,state):
     if group=='bhttp' and not (Path(state)/'bhttp2-state.json').exists():
-        return ['hexporn-bhttp.service','hexporn-bhttp-alt.socket']
+        return ['hometunnel-bhttp.service','hometunnel-bhttp-alt.socket']
     return GROUPS[group][1].split()
 
 def summary(group,state):
@@ -59,7 +59,7 @@ def control(action,group,state):
     if not re.fullmatch(r'/[A-Za-z0-9_./-]+',state.as_posix()):raise ValueError('La ruta del estado debe ser absoluta en Linux y no contener espacios')
     units=GROUPS[group][1].split()
     if group=='bhttp' and not (state/'bhttp2-state.json').exists():
-        units=['hexporn-bhttp.service','hexporn-bhttp-alt.socket','hexporn-bhttp-alt.service']
+        units=['hometunnel-bhttp.service','hometunnel-bhttp-alt.socket','hometunnel-bhttp-alt.service']
     units=[u for u in units if run('systemctl','cat',u,check=False).returncode==0]
     if not units:raise ValueError('Este protocolo no está instalado')
     stopped=state/'stopped-services'
@@ -93,7 +93,7 @@ def control(action,group,state):
         print('Se detuvo '+GROUPS[group][0]+'. Inícialo desde este menú para reanudar; se conservaron las cuentas y la configuración.')
     else:
         for unit in units:
-            if unit=='hexporn-bhttp-alt.service':continue # socket-activated
+            if unit=='hometunnel-bhttp-alt.service':continue # socket-activated
             run('systemctl','enable','--now',unit)
             run('systemctl','is-active','--quiet',unit)
             run('systemctl','is-enabled','--quiet',unit)
@@ -106,9 +106,9 @@ def main():
     args=parser.parse_args()
     if args.action=='list':print(json.dumps([{'key':k,'label':v[0]} for k,v in GROUPS.items()]));return
     if sys.platform!='linux' or os.geteuid()!=0:raise ValueError('Run as root on Linux')
-    if args.action=='menu-status':menu_status(os.environ.get('V6_STATE_DIR','/etc/hexporn-v6'));return
+    if args.action=='menu-status':menu_status(os.environ.get('V6_STATE_DIR','/etc/hometunnel-v6'));return
     if not args.group:raise ValueError('Choose a protocol')
-    control(args.action,args.group,os.environ.get('V6_STATE_DIR','/etc/hexporn-v6'))
+    control(args.action,args.group,os.environ.get('V6_STATE_DIR','/etc/hometunnel-v6'))
 
 if __name__=='__main__':
     try:main()

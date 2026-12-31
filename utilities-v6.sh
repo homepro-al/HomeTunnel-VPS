@@ -14,13 +14,13 @@ enable_bbr() {
   modprobe tcp_bbr 2>/dev/null || true
   grep -qw bbr /proc/sys/net/ipv4/tcp_available_congestion_control || { echo 'Este kernel no ofrece BBR.' >&2; exit 1; }
   install -d -m 755 /etc/sysctl.d
-  cat >/etc/sysctl.d/99-hexporn-bbr.conf <<'EOF'
+  cat >/etc/sysctl.d/99-hometunnel-bbr.conf <<'EOF'
 net.core.default_qdisc=fq
 net.ipv4.tcp_congestion_control=bbr
 EOF
   sysctl --system >/dev/null
   [[ "$(sysctl -n net.ipv4.tcp_congestion_control)" == bbr ]] || { echo 'No se pudo activar BBR.' >&2; exit 1; }
-  echo 'BBR está activado y se conservará después de reiniciar: /etc/sysctl.d/99-hexporn-bbr.conf'
+  echo 'BBR está activado y se conservará después de reiniciar: /etc/sysctl.d/99-hometunnel-bbr.conf'
   bbr_status
 }
 

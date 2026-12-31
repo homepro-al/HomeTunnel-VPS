@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 pick() {
   local choice i
   mapfile -t names < <(python3 "$script_dir/xray-manager.py" list "$protocol" | cut -f1)
@@ -22,8 +22,8 @@ while true; do
     1|01) protocol=vless;; 2|02) protocol=vmess;; 3|03) protocol=trojan;;
     4|04) protocol=shadowsocks;;
     7|07) protocol=combined;;
-    5|05) systemctl status hexporn-xray --no-pager; read -r -p 'Presiona Enter...' _; continue;;
-    6|06) systemctl restart hexporn-xray; read -r -p 'Presiona Enter...' _; continue;;
+    5|05) systemctl status hometunnel-xray --no-pager; read -r -p 'Presiona Enter...' _; continue;;
+    6|06) systemctl restart hometunnel-xray; read -r -p 'Presiona Enter...' _; continue;;
     *) echo 'Opción no válida.'; continue;;
   esac
   if [[ ! -s "$state_dir/xray-settings.json" ]]; then

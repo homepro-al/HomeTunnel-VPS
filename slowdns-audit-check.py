@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
-BUILDS = (Path('/var/cache/hexporn-dnstt/upstream-20260501'), Path('/opt/hexporn-dnstt-ssh-test'))
+BUILDS = (Path('/var/cache/hometunnel-dnstt/upstream-20260501'), Path('/opt/hometunnel-dnstt-ssh-test'))
 
 
 class Unavailable(Exception):
@@ -55,7 +55,7 @@ def running_config(text):
     address = listener[1]
     host, port = address.rsplit(':', 1)
     if port != '53':
-        state = Path('/etc/hexporn-v6/dns-dispatch-state.json')
+        state = Path('/etc/hometunnel-v6/dns-dispatch-state.json')
         if address != '127.0.0.1:15353' or not state.exists():
             raise ValueError('Unexpected SlowDNS port')
         record = json.loads(state.read_text())
@@ -76,7 +76,7 @@ def running_config(text):
 
 def stream_check(expected_domain=None):
     client = verified_client()
-    text = command('systemctl', 'show', 'hexporn-slowdns.service', '-p', 'ExecStart', '--value')
+    text = command('systemctl', 'show', 'hometunnel-slowdns.service', '-p', 'ExecStart', '--value')
     address, domain, backend = running_config(text)
     if expected_domain and domain.rstrip('.').lower() != expected_domain.rstrip('.').lower():
         raise ValueError('Configured tunnel domain differs from the running SlowDNS domain')

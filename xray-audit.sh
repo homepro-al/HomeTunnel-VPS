@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
-systemctl is-enabled --quiet hexporn-xray.service
-systemctl is-active --quiet hexporn-xray.service
-systemctl is-enabled --quiet hexporn-xray-cleanup.timer
-systemctl is-active --quiet hexporn-xray-cleanup.timer
-/usr/local/libexec/hexporn-xray run -test -config "$state_dir/xray.json"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
+systemctl is-enabled --quiet hometunnel-xray.service
+systemctl is-active --quiet hometunnel-xray.service
+systemctl is-enabled --quiet hometunnel-xray-cleanup.timer
+systemctl is-active --quiet hometunnel-xray-cleanup.timer
+/usr/local/libexec/hometunnel-xray run -test -config "$state_dir/xray.json"
 for port in 13101 13102 13103 13104 13105 13106 13107 13108 13109 13110; do
   ss -H -ltn "( sport = :$port )" | grep -q '127.0.0.1:' || { echo "Missing loopback Xray listener $port" >&2; exit 1; }
 done

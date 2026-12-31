@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Refresh the interactive Hexporn menu, companion scripts, and static helpers.
+# Refresh the interactive HomeTunnel menu, companion scripts, and static helpers.
 # It does not render or restart configurations. It does ensure installed
-# Hexporn services are enabled for future boots and starts only inactive ones.
+# HomeTunnel services are enabled for future boots and starts only inactive ones.
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Retire only the removed ENG certificate experiment, including uploaded sources.
 python3 "$script_dir/retire-hy1-certificate.py" --checkout "$script_dir"
-runtime_dir=/usr/local/lib/hexporn-v6
+runtime_dir=/usr/local/lib/hometunnel-v6
 helper_dir=/usr/local/libexec
 install -d -m 755 "$runtime_dir"
 for source_file in "$script_dir"/*.sh "$script_dir"/*.py; do
@@ -54,31 +54,31 @@ fi
 # Keep the helpers that are direct script copies in sync during a live refresh;
 # otherwise a refreshed menu can still apply obsolete routing or render logic.
 install -d -m 755 "$helper_dir"
-if [[ -f /etc/systemd/system/hexporn-udp-custom.service || -f /etc/systemd/system/hexporn-firewall-migration.service ]]; then
+if [[ -f /etc/systemd/system/hometunnel-udp-custom.service || -f /etc/systemd/system/hometunnel-firewall-migration.service ]]; then
   bash "$script_dir/install-firewall-guard.sh"
 fi
-if [[ -f /etc/systemd/system/hexporn-socksip-network.service ]]; then
-  install -m 700 "$script_dir/socksip-network.sh" "$helper_dir/hexporn-socksip-network"
+if [[ -f /etc/systemd/system/hometunnel-socksip-network.service ]]; then
+  install -m 700 "$script_dir/socksip-network.sh" "$helper_dir/hometunnel-socksip-network"
 fi
-install -m 700 "$script_dir/udp-routing.sh" "$helper_dir/hexporn-v6-udp-routing"
-install -m 700 "$script_dir/hysteria1-render.sh" "$helper_dir/hexporn-v6-hysteria1-render"
-install -m 700 "$script_dir/hysteria2-render.sh" "$helper_dir/hexporn-v6-hysteria2-render"
-install -m 700 "$script_dir/wireguard-accounts.sh" "$helper_dir/hexporn-v6-wireguard-accounts"
-if [[ -f /etc/systemd/system/hexporn-v6-wireguard-nat.service ]]; then
-  install -m 700 "$script_dir/wireguard-nat.sh" "$helper_dir/hexporn-v6-wireguard-nat"
+install -m 700 "$script_dir/udp-routing.sh" "$helper_dir/hometunnel-v6-udp-routing"
+install -m 700 "$script_dir/hysteria1-render.sh" "$helper_dir/hometunnel-v6-hysteria1-render"
+install -m 700 "$script_dir/hysteria2-render.sh" "$helper_dir/hometunnel-v6-hysteria2-render"
+install -m 700 "$script_dir/wireguard-accounts.sh" "$helper_dir/hometunnel-v6-wireguard-accounts"
+if [[ -f /etc/systemd/system/hometunnel-v6-wireguard-nat.service ]]; then
+  install -m 700 "$script_dir/wireguard-nat.sh" "$helper_dir/hometunnel-v6-wireguard-nat"
 fi
 if [[ -f /etc/wireguard/wg0.conf ]]; then
-  "$helper_dir/hexporn-v6-wireguard-accounts" migrate-dns
+  "$helper_dir/hometunnel-v6-wireguard-accounts" migrate-dns
 fi
-ln -sfn "$runtime_dir/menu-v6.sh" /usr/local/bin/hexporn-v6-menu
+ln -sfn "$runtime_dir/menu-v6.sh" /usr/local/bin/hometunnel-v6-menu
 ln -sfn "$runtime_dir/menu-v6.sh" /usr/local/bin/menu
 bash "$runtime_dir/apply-service-hardening.sh"
 bash "$runtime_dir/install-maintenance-timer.sh"
 bash "$runtime_dir/install-health-monitor.sh"
-bash "$runtime_dir/enable-hexporn-services.sh"
-if [[ -f /etc/systemd/system/hexporn-firewall-migration.service ]]; then
-  systemctl restart hexporn-firewall-migration.service
+bash "$runtime_dir/enable-hometunnel-services.sh"
+if [[ -f /etc/systemd/system/hometunnel-firewall-migration.service ]]; then
+  systemctl restart hometunnel-firewall-migration.service
 fi
-if [[ -f /etc/systemd/system/hexporn-hcr.service ]]; then bash "$script_dir/retire-hcr-trial.sh"; fi
+if [[ -f /etc/systemd/system/hometunnel-hcr.service ]]; then bash "$script_dir/retire-hcr-trial.sh"; fi
 
-echo 'Hexporn menu refreshed and installed services are boot-persistent.'
+echo 'HomeTunnel menu refreshed and installed services are boot-persistent.'

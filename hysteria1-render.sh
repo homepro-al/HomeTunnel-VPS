@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 store="$state_dir/hysteria1-users.json"
 config=/etc/hysteria1/config.json
 [[ -r "$state_dir/runtime.env" ]] && source "$state_dir/runtime.env"

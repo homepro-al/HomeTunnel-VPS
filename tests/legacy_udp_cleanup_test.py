@@ -110,7 +110,7 @@ class LegacyCleanupTest(unittest.TestCase):
         m = load()
         with patch.object(m, 'run', return_value=SimpleNamespace(returncode=0, stdout='', stderr='')) as run:
             self.assertTrue(m.native_ready(False))
-            run.assert_called_once_with(['nft', 'list', 'table', 'ip', 'hexporn_v6_udp'])
+            run.assert_called_once_with(['nft', 'list', 'table', 'ip', 'hometunnel_v6_udp'])
         with patch.object(m, 'run', return_value=SimpleNamespace(returncode=1, stdout='', stderr='No such file or directory')):
             self.assertFalse(m.native_ready(True))
             with self.assertRaises(ValueError):
@@ -178,17 +178,17 @@ class LegacyCleanupTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn('SYSTEMCTL restart', result.stdout)
             units = base / 'etc/systemd/system'
-            migration = (units / 'hexporn-firewall-migration.service').read_text()
+            migration = (units / 'hometunnel-firewall-migration.service').read_text()
             self.assertNotIn('socksip', migration)
-            self.assertIn('Before=hexporn-slowdns.service', migration)
+            self.assertIn('Before=hometunnel-slowdns.service', migration)
             # Check the generated ordering graph, including original service
             # dependencies, rather than assuming added hooks are cycle-free.
             import graphlib
             before = {}
-            service_text = {name: (units / name).read_text() for name in ('hexporn-firewall-migration.service',)}
+            service_text = {name: (units / name).read_text() for name in ('hometunnel-firewall-migration.service',)}
             for folder in units.glob('*.service.d'):
                 service_text[folder.name[:-2]] = '\n'.join(p.read_text() for p in folder.glob('*.conf'))
-            service_text['hexporn-slowdns.service'] = 'After=network-online.target ssh.service hexporn-v6-udp-routing.service'
+            service_text['hometunnel-slowdns.service'] = 'After=network-online.target ssh.service hometunnel-v6-udp-routing.service'
             for name, text in service_text.items():
                 before.setdefault(name, set())
                 for line in text.splitlines():
@@ -198,17 +198,17 @@ class LegacyCleanupTest(unittest.TestCase):
                         for target in line.split('=', 1)[1].split():
                             before.setdefault(target, set()).add(name)
             list(graphlib.TopologicalSorter(before).static_order())
-            udp = (units / 'hexporn-udp-custom.service.d/60-hexporn-firewall-guard.conf').read_text()
+            udp = (units / 'hometunnel-udp-custom.service.d/60-hometunnel-firewall-guard.conf').read_text()
             self.assertEqual(udp.count('ExecStartPre='), 1)
             self.assertEqual(udp.count('ExecStartPost='), 1)
             self.assertIn('--wait-udp', udp)
             self.assertIn('CapabilityBoundingSet=~CAP_NET_ADMIN', udp)
             self.assertIn('ExecStartPost=+', udp)
             self.assertIn('ExecStopPost=', udp)
-            routing = (units / 'hexporn-v6-udp-routing.service.d/60-hexporn-firewall-guard.conf').read_text()
+            routing = (units / 'hometunnel-v6-udp-routing.service.d/60-hometunnel-firewall-guard.conf').read_text()
             self.assertIn('After=netfilter-persistent.service nftables.service', routing)
             for firewall in ('netfilter-persistent', 'nftables', 'iptables', 'ip6tables'):
-                self.assertIn('--if-ready', (units / (firewall + '.service.d/60-hexporn-firewall-guard.conf')).read_text())
+                self.assertIn('--if-ready', (units / (firewall + '.service.d/60-hometunnel-firewall-guard.conf')).read_text())
 
     @unittest.skipUnless(BASH, 'bash required')
     def test_existing_vps_update_backs_up_before_cleanup_without_restarting_vpns(self):
@@ -219,7 +219,7 @@ class LegacyCleanupTest(unittest.TestCase):
                 base = Path(directory)
                 units = base / 'etc/systemd/system'
                 units.mkdir(parents=True)
-                (units / 'hexporn-firewall-migration.service').write_text('previous migration')
+                (units / 'hometunnel-firewall-migration.service').write_text('previous migration')
                 code = source.replace('/etc/', base.as_posix() + '/etc/').replace('/var/backups/', base.as_posix() + '/backups/')
                 mocks = r"""
 install() { if [[ $1 == -d ]]; then mkdir -p "${@: -1}"; else return 1; fi; }
@@ -235,12 +235,12 @@ systemctl() { echo "SYSTEMCTL $*"; }
                 if snapshot_status:
                     self.assertNotIn('INSTALL ', result.stdout)
                 else:
-                    backups = list((base / 'backups/hexporn-v6').glob('legacy-udp-*'))
+                    backups = list((base / 'backups/hometunnel-v6').glob('legacy-udp-*'))
                     self.assertEqual(len(backups), 1)
-                    self.assertEqual((backups[0] / 'hexporn-firewall-migration.service').read_text(), 'previous migration')
+                    self.assertEqual((backups[0] / 'hometunnel-firewall-migration.service').read_text(), 'previous migration')
                     self.assertIn('install-firewall-guard.sh', result.stdout)
-                    self.assertIn('SYSTEMCTL restart hexporn-firewall-migration.service', result.stdout)
-                    for forbidden in ('restart hexporn-udp-custom', 'restart hexporn-slowdns', 'restart ssh'):
+                    self.assertIn('SYSTEMCTL restart hometunnel-firewall-migration.service', result.stdout)
+                    for forbidden in ('restart hometunnel-udp-custom', 'restart hometunnel-slowdns', 'restart ssh'):
                         self.assertNotIn(forbidden, result.stdout)
 
     def test_fresh_install_upgrade_refresh_and_recovery_use_the_shared_guard(self):
@@ -251,5 +251,5 @@ systemctl() { echo "SYSTEMCTL $*"; }
         for companion in ('apply-udp-updates.sh', 'refresh-menu-v6.sh', 'service-health-v6.sh'):
             self.assertIn(companion, guard)
         self.assertIn('apply-legacy-udp-fix.sh', (ROOT / 'apply-udp-updates.sh').read_text())
-        self.assertNotIn('cat >/etc/systemd/system/hexporn-firewall-migration.service', (ROOT / 'apply-udp-updates.sh').read_text())
-        self.assertIn('hexporn-retire-iptables-rules --if-ready', (ROOT / 'service-health-v6.sh').read_text())
+        self.assertNotIn('cat >/etc/systemd/system/hometunnel-firewall-migration.service', (ROOT / 'apply-udp-updates.sh').read_text())
+        self.assertIn('hometunnel-retire-iptables-rules --if-ready', (ROOT / 'service-health-v6.sh').read_text())

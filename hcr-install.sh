@@ -4,8 +4,8 @@ set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'Linux amd64 is required.' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
-if [[ -e /etc/systemd/system/hexporn-hcr.service ]]; then
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
+if [[ -e /etc/systemd/system/hometunnel-hcr.service ]]; then
  echo 'HCR is already installed. Use the HCR service controls for status and restart.'
  exit 0
 fi
@@ -32,15 +32,15 @@ chmod 700 "$source_binary"
 hcr_options=$(HCR_MAX_DOWNLOAD_FRAME="$frame" HCR_DOWNLOAD_POLL_TIMEOUT="$poll" python3 "$script_dir/hcr-settings.py" --binary "$source_binary")
 [[ -z $(ss -H -ltn "sport = :$port") ]] || { echo "TCP $port is occupied; no service was changed." >&2; exit 1; }
 [[ -n $(ss -H -ltn 'sport = :22') ]] || { echo 'OpenSSH must be listening on TCP 22.' >&2; exit 1; }
-unit=/etc/systemd/system/hexporn-hcr.service
+unit=/etc/systemd/system/hometunnel-hcr.service
 [[ ! -e $unit ]] || { echo 'HCR is already installed. Use service controls to restart it; no files changed.' >&2; exit 1; }
-install -d -o root -g root -m 700 /opt/hexporn-hcr
-install -o root -g root -m 755 "$source_binary" /opt/hexporn-hcr/hcr-server
-version=$(/opt/hexporn-hcr/hcr-server -version)
+install -d -o root -g root -m 700 /opt/hometunnel-hcr
+install -o root -g root -m 755 "$source_binary" /opt/hometunnel-hcr/hcr-server
+version=$(/opt/hometunnel-hcr/hcr-server -version)
 [[ $version =~ ^hcr-server\ version\ [0-9]+\.[0-9]+\.[0-9]+(\ -\ Patch\ [1-9][0-9]*)?$ ]] || { echo 'Unexpected HCR version output.' >&2; exit 1; }
 cat > "$unit" <<EOF
 [Unit]
-Description=Hexporn HCR plain SSH transport
+Description=HomeTunnel HCR plain SSH transport
 Wants=network-online.target
 After=network-online.target ssh.service sshd.service
 StartLimitIntervalSec=60
@@ -49,8 +49,8 @@ StartLimitBurst=3
 [Service]
 Type=exec
 User=root
-WorkingDirectory=/opt/hexporn-hcr
-ExecStart=/opt/hexporn-hcr/hcr-server --listen :$port --target 127.0.0.1:22 --transport plain $hcr_options
+WorkingDirectory=/opt/hometunnel-hcr
+ExecStart=/opt/hometunnel-hcr/hcr-server --listen :$port --target 127.0.0.1:22 --transport plain $hcr_options
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=15s
@@ -65,7 +65,7 @@ ProtectHome=read-only
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true
-ReadOnlyPaths=/opt/hexporn-hcr
+ReadOnlyPaths=/opt/hometunnel-hcr
 LimitNOFILE=4096
 LimitCORE=0
 TasksMax=512
@@ -79,9 +79,9 @@ EOF
 chmod 644 "$unit"
 systemd-analyze verify "$unit"
 systemctl daemon-reload
-systemctl enable --now hexporn-hcr.service
+systemctl enable --now hometunnel-hcr.service
 sleep 3
-systemctl is-active --quiet hexporn-hcr.service || { journalctl -u hexporn-hcr -n 30 --no-pager; exit 1; }
+systemctl is-active --quiet hometunnel-hcr.service || { journalctl -u hometunnel-hcr -n 30 --no-pager; exit 1; }
 [[ -n $(ss -H -ltn "sport = :$port") ]] || { echo 'Service has not opened the test port.' >&2; exit 1; }
 install -d -m 700 "$state_dir"
 printf 'HCR_PORT=%s\nHCR_MAX_DOWNLOAD_FRAME=%s\nHCR_DOWNLOAD_POLL_TIMEOUT=%s\n' "$port" "$frame" "$poll" > "$state_dir/hcr.env"

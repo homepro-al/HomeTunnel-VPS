@@ -210,7 +210,7 @@ func (f *frontend) serve(c net.Conn) {
 	<-done
 }
 func main() {
-	path := flag.String("config", "/etc/hexporn-v6/bhttp-mux.json", "configuration")
+	path := flag.String("config", "/etc/hometunnel-v6/bhttp-mux.json", "configuration")
 	check := flag.Bool("check", false, "validate without binding")
 	flag.Parse()
 	data, e := os.ReadFile(*path)

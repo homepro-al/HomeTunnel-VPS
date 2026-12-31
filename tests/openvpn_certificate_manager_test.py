@@ -12,17 +12,17 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('ovpn_manager',ROOT/'openvpn-certificates.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-BASE=re.search(r"hexporn-tcp.conf <<'EOF'\n(.*?)\nEOF",(ROOT/'openvpn-install.sh').read_text(),re.S).group(1)+'\n'
+BASE=re.search(r"hometunnel-tcp.conf <<'EOF'\n(.*?)\nEOF",(ROOT/'openvpn-install.sh').read_text(),re.S).group(1)+'\n'
 
 
 class Manager(unittest.TestCase):
     def test_fresh_installer_enables_both_auth_modes_before_dependents(self):
-        source=(ROOT/'install-hexporn.sh').read_text()
+        source=(ROOT/'install-hometunnel.sh').read_text()
         base=source.index('bash "$script_dir/openvpn-install.sh"')
         enable=source.index('bash "$script_dir/openvpn-certificates.sh" enable')
         dependent=source.index('bash "$script_dir/udpx-manage.sh" install')
         self.assertLess(base,enable);self.assertLess(enable,dependent)
-        self.assertIn('hexporn-openvpn-certificates.timer',source)
+        self.assertIn('hometunnel-openvpn-certificates.timer',source)
         self.assertIn('"$script_dir/openvpn-certificates.sh" audit',(ROOT/'postflight-v6.sh').read_text())
         menu=(ROOT/'menu-v6.sh').read_text(encoding='utf-8')
         self.assertIn("item 11 'OpenVPN certificate accounts'",menu)
@@ -63,7 +63,7 @@ class Manager(unittest.TestCase):
             self.assertFalse(m.MANAGED.exists());self.assertFalse(m.HOOK.exists())
             self.assertFalse(m.TIMER.exists());self.assertFalse(m.SWEEP.exists())
             self.assertTrue(m.REGISTRY.exists())
-            self.assertFalse(any('hexporn-udpx.service' in command for command in calls))
+            self.assertFalse(any('hometunnel-udpx.service' in command for command in calls))
 
     def test_delete_revokes_and_disconnects_before_removing_files(self):
         identity='engcert-'+'a'*32

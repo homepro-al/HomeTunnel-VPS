@@ -4,26 +4,26 @@ set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 [[ $EUID -eq 0 && $(uname -s) == Linux ]] || { echo 'Run as root on Linux.' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 if [[ -s "$state_dir/bhttp2-state.json" ]]; then
   if [[ ${1:-} == --rollback ]]; then echo 'Rollback shared BHTTP v2 first with bhttp2-manage.sh.' >&2; exit 1; fi
   echo 'Shared v1/v2 is active; auditing without replacing public listener ownership.'
   exec bash "$script_dir/bhttp2-manage.sh" audit
 fi
-unit=/etc/systemd/system/hexporn-bhttp.service
-binary=/opt/hexporn-bhttp/bhttp-server
-socket_unit=/etc/systemd/system/hexporn-bhttp-alt.socket
-proxy_unit=/etc/systemd/system/hexporn-bhttp-alt.service
-base=/var/backups/hexporn-v6/bhttp-crisdev
+unit=/etc/systemd/system/hometunnel-bhttp.service
+binary=/opt/hometunnel-bhttp/bhttp-server
+socket_unit=/etc/systemd/system/hometunnel-bhttp-alt.socket
+proxy_unit=/etc/systemd/system/hometunnel-bhttp-alt.service
+base=/var/backups/hometunnel-v6/bhttp-crisdev
 for cmd in curl sha256sum python3 ss systemctl systemd-analyze install flock realpath; do command -v "$cmd" >/dev/null || { echo "Missing $cmd" >&2; exit 1; }; done
 install -d -m 700 "$state_dir"
 exec 9>"$state_dir/.bhttp-update.lock"
 flock -w 30 9 || exit 1
 files=("$unit" "$binary" "$state_dir/bhttp.env" "$socket_unit" "$proxy_unit")
-units=(hexporn-bhttp.service hexporn-bhttp-alt.socket hexporn-bhttp-alt.service)
+units=(hometunnel-bhttp.service hometunnel-bhttp-alt.socket hometunnel-bhttp-alt.service)
 restore() {
  local file item failed=0
- for item in hexporn-bhttp-alt.socket hexporn-bhttp-alt.service hexporn-bhttp.service; do
+ for item in hometunnel-bhttp-alt.socket hometunnel-bhttp-alt.service hometunnel-bhttp.service; do
   systemctl stop "$item" 2>/dev/null || true
   systemctl disable "$item" 2>/dev/null || true
  done
@@ -49,10 +49,10 @@ if [[ ${1:-} == --rollback ]]; then
  exit 0
 fi
 [[ $# == 0 || ( $# == 1 && $1 == --install ) ]] || { echo 'Use --install or --rollback DIRECTORY.' >&2; exit 1; }
-if [[ -e $unit ]]; then grep -q '^ExecStart=/opt/hexporn-bhttp/bhttp-server ' "$unit" || { echo 'Unrecognized BHTTP unit.' >&2; exit 1; }; fi
+if [[ -e $unit ]]; then grep -q '^ExecStart=/opt/hometunnel-bhttp/bhttp-server ' "$unit" || { echo 'Unrecognized BHTTP unit.' >&2; exit 1; }; fi
 for file in "$socket_unit" "$proxy_unit"; do
  if [[ -e $file ]]; then
-  grep -q '^Description=Hexporn BHTTP alternate port' "$file" || { echo "Unrecognized alternate-port unit: $file. No change made." >&2; exit 1; }
+  grep -q '^Description=HomeTunnel BHTTP alternate port' "$file" || { echo "Unrecognized alternate-port unit: $file. No change made." >&2; exit 1; }
  fi
 done
 [[ -n $(ss -H -ltn 'sport = :22') ]] || { echo 'OpenSSH must listen on TCP 22.' >&2; exit 1; }
@@ -74,9 +74,9 @@ chmod 700 "$tmp/bhttp-server"
 python3 "$script_dir/bhttp-probe.py" --candidate "$tmp/bhttp-server"
 listeners=''
 for port in "${BHTTP_SELECTED_PORTS[@]}"; do listeners+="${listeners:+,}0.0.0.0:$port"; done
-cat >"$tmp/hexporn-bhttp.service" <<EOF
+cat >"$tmp/hometunnel-bhttp.service" <<EOF
 [Unit]
-Description=Hexporn CRISDEV BHTTP SSH transport
+Description=HomeTunnel CRISDEV BHTTP SSH transport
 Wants=network-online.target
 After=network-online.target ssh.service sshd.service
 StartLimitIntervalSec=60
@@ -84,8 +84,8 @@ StartLimitBurst=3
 [Service]
 Type=exec
 User=root
-WorkingDirectory=/opt/hexporn-bhttp
-ExecStart=/opt/hexporn-bhttp/bhttp-server --listen $listeners --target 127.0.0.1:22 --session-timeout 180s
+WorkingDirectory=/opt/hometunnel-bhttp
+ExecStart=/opt/hometunnel-bhttp/bhttp-server --listen $listeners --target 127.0.0.1:22 --session-timeout 180s
 Restart=always
 RestartSec=1s
 TimeoutStopSec=15s
@@ -100,7 +100,7 @@ ProtectHome=read-only
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true
-ReadOnlyPaths=/opt/hexporn-bhttp
+ReadOnlyPaths=/opt/hometunnel-bhttp
 LimitNOFILE=524288
 LimitCORE=0
 TasksMax=512
@@ -110,11 +110,11 @@ StandardError=journal
 [Install]
 WantedBy=multi-user.target
 EOF
-install -d -m 700 /opt/hexporn-bhttp
+install -d -m 700 /opt/hometunnel-bhttp
 if [[ ! -e $binary ]]; then
- sed "s|/opt/hexporn-bhttp/bhttp-server --listen|$tmp/bhttp-server --listen|" "$tmp/hexporn-bhttp.service" > "$tmp/verify.service"
+ sed "s|/opt/hometunnel-bhttp/bhttp-server --listen|$tmp/bhttp-server --listen|" "$tmp/hometunnel-bhttp.service" > "$tmp/verify.service"
  systemd-analyze verify "$tmp/verify.service"
-else systemd-analyze verify "$tmp/hexporn-bhttp.service"; fi
+else systemd-analyze verify "$tmp/hometunnel-bhttp.service"; fi
 install -d -m 700 "$base"
 backup=$(mktemp -d "$base/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
 for file in "${files[@]}"; do
@@ -138,28 +138,28 @@ recover() {
 }
 trap recover ERR
 echo "Switching BHTTP; active sessions will disconnect. Backup: $backup"
-for item in hexporn-bhttp-alt.socket hexporn-bhttp-alt.service; do
+for item in hometunnel-bhttp-alt.socket hometunnel-bhttp-alt.service; do
  if systemctl cat "$item" >/dev/null 2>&1; then systemctl disable --now "$item"; fi
 done
 install -m 755 "$tmp/bhttp-server" "$binary.new"
 mv -f "$binary.new" "$binary"
-install -m 644 "$tmp/hexporn-bhttp.service" "$unit"
+install -m 644 "$tmp/hometunnel-bhttp.service" "$unit"
 {
  printf 'BHTTP_ENGINE=crisdev\nBHTTP_COMMIT=%s\nBHTTP_PORT=%s\n' "$commit" "${BHTTP_SELECTED_PORTS[0]}"
  printf 'BHTTP_PORTS="%s"\n' "${BHTTP_SELECTED_PORTS[*]}"
 } > "$state_dir/bhttp.env"
 chmod 600 "$state_dir/bhttp.env"
 systemctl daemon-reload
-systemctl reset-failed hexporn-bhttp.service 2>/dev/null || true
-systemctl enable hexporn-bhttp.service
-systemctl restart hexporn-bhttp.service
+systemctl reset-failed hometunnel-bhttp.service 2>/dev/null || true
+systemctl enable hometunnel-bhttp.service
+systemctl restart hometunnel-bhttp.service
 ready=false
 for attempt in {1..10}; do
  if python3 "$script_dir/bhttp-probe.py" --ports "${BHTTP_SELECTED_PORTS[@]}"; then ready=true; break; fi
  sleep 0.5
 done
 [[ $ready == true ]]
-systemctl is-active --quiet hexporn-bhttp.service
+systemctl is-active --quiet hometunnel-bhttp.service
 rm -f "$socket_unit" "$proxy_unit"
 systemctl daemon-reload
 trap - ERR

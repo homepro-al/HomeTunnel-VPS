@@ -90,7 +90,7 @@ included in this first version. Logs and advanced controls remain in the CLI.
 
 ## Security and maintenance
 
-The HTTPS service runs as the dedicated `hexporn-panel` non-login user. A root
+The HTTPS service runs as the dedicated `hometunnel-panel` non-login user. A root
 helper uses a group-restricted Unix socket and verifies the connecting Linux UID.
 It accepts only fixed protocol/action combinations and validated account names;
 there is no shell interpolation or caller-selected executable/path/environment.
@@ -112,8 +112,8 @@ the original key's permissions. A certbot deploy hook restarts only the panel
 after renewal. Inspect status/logs with:
 
 ```bash
-systemctl status hexporn-panel hexporn-panel-helper --no-pager
-journalctl -u hexporn-panel -u hexporn-panel-helper --no-pager -n 60
+systemctl status hometunnel-panel hometunnel-panel-helper --no-pager
+journalctl -u hometunnel-panel -u hometunnel-panel-helper --no-pager -n 60
 ```
 
 Re-run `panel-install.sh` after pulling panel updates. It preserves administrator
@@ -121,7 +121,7 @@ credentials, bind address and port unless explicitly changed. CLI menu refreshes
 alone are not the panel update procedure. To disable the optional panel:
 
 ```bash
-systemctl disable --now hexporn-panel.service hexporn-panel-helper.service
+systemctl disable --now hometunnel-panel.service hometunnel-panel-helper.service
 ```
 
 This leaves VPN accounts/services unchanged. The certificate renewal hook checks

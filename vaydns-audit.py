@@ -13,7 +13,7 @@ def contract(domain,public_key):
 def main():
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--json',action='store_true');p.add_argument('--stream',action='store_true',help='Also verify the running DNSTT encrypted UDP stream; not a DoT client test');args=p.parse_args()
  spec=importlib.util.spec_from_file_location('audit',ROOT/'slowdns-audit-check.py');audit=importlib.util.module_from_spec(spec);spec.loader.exec_module(audit)
- text=audit.command('systemctl','show','hexporn-slowdns.service','-p','ExecStart','--value')
+ text=audit.command('systemctl','show','hometunnel-slowdns.service','-p','ExecStart','--value')
  endpoint,domain,backend=audit.running_config(text)
  if backend!='127.0.0.1:22':raise ValueError('Unexpected SSH backend; inspect before exporting')
  result=contract(domain,Path('/etc/slowdns/server.pub').read_text().strip());result['runningDNSListener']=endpoint

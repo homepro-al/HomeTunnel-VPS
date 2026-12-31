@@ -9,7 +9,7 @@ SlowDNS login, browsing and streaming without app changes:
 -A PREROUTING -i eth0 -p udp --dport 1:65535 -j DNAT --to-destination :36717
 ```
 
-The correct policy already lives in native `table ip hexporn_v6_udp`: UDP 53 is
+The correct policy already lives in native `table ip hometunnel_v6_udp`: UDP 53 is
 reserved and only 50001-65535 is directed to UDP Custom. This fix does not change
 that table, protocol ranges, SlowDNS domain/keys/MTU/backend, SSH authentication,
 or UDP Custom's password configuration.

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 
 [[ "${EUID}" -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 
-echo '===== Hexporn v6 migration report ====='
+echo '===== HomeTunnel v6 migration report ====='
 echo
 echo '[TCP listeners of interest]'
 ss -ltnp 2>/dev/null | awk 'NR == 1 || /:(22|80|443|143|2082|2086|8080|8880|9443|9080|3102|3103)[[:space:]]/' || true

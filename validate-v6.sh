@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 fail=0
 check() { if "$@"; then printf '[ok] %s\n' "$*"; else printf '[fail] %s\n' "$*" >&2; fail=1; fi; }
 for file in routes.json backends.json runtime.env haproxy-443.cfg nginx-main-tls.conf nginx-plain.conf nginx-ssh-only.conf tlsmux.service payloadgate.service; do
@@ -29,4 +29,4 @@ else
   check jq -e '.socksipRanges == ["1195-3999"]' "$state_dir/routes.json"
 fi
 [[ $fail -eq 0 ]] || exit 1
-echo 'Hexporn foundation validation passed.'
+echo 'HomeTunnel foundation validation passed.'

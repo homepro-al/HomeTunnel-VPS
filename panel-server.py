@@ -14,8 +14,8 @@ import sys
 import threading
 import time
 
-SOCKET = '/run/hexporn-panel/control.sock'
-CONFIG = Path('/etc/hexporn-panel/web.json')
+SOCKET = '/run/hometunnel-panel/control.sock'
+CONFIG = Path('/etc/hometunnel-panel/web.json')
 PAGE = Path(__file__).with_name('panel.html')
 
 

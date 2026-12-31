@@ -80,7 +80,7 @@ def main():
                 {'domain': 'ns.example.test', 'target': '127.0.0.1:15353'},
                 {'domain': 'slip.example.test', 'target': '127.0.0.1:5300'}]}
             (folder / 'dispatcher.json').write_text(json.dumps(config))
-            launch(['/artifacts/hexporn-dns-dispatch', '--config', folder / 'dispatcher.json'])
+            launch(['/artifacts/hometunnel-dns-dispatch', '--config', folder / 'dispatcher.json'])
             time.sleep(.5)
             def test(mode):
                 local = port()

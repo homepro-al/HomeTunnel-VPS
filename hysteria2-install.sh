@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 die(){ echo "v6 Hysteria 2: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die 'run as root'
 command -v hysteria >/dev/null || die 'install the verified official hysteria binary first'
@@ -12,10 +12,10 @@ key_file="${V6_KEY_FILE:-${V6_STORED_KEY_FILE:-/etc/certificates/main.key}}"
 install -d -m 700 "$state_dir" /etc/hysteria2 /etc/hysteria2/clients
 [[ -f "$state_dir/hysteria2-users.json" ]] || printf '[]\n' > "$state_dir/hysteria2-users.json"
 chmod 600 "$state_dir/hysteria2-users.json"
-install -m 700 "$(dirname "$0")/hysteria2-render.sh" /usr/local/libexec/hexporn-v6-hysteria2-render
+install -m 700 "$(dirname "$0")/hysteria2-render.sh" /usr/local/libexec/hometunnel-v6-hysteria2-render
 cat > /etc/systemd/system/hysteria2-server.service <<'EOF'
 [Unit]
-Description=hexporn Hysteria 2 server
+Description=hometunnel Hysteria 2 server
 After=network-online.target
 [Service]
 ExecStart=/usr/local/bin/hysteria server --config /etc/hysteria2/config.yaml
@@ -30,5 +30,5 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-/usr/local/libexec/hexporn-v6-hysteria2-render
+/usr/local/libexec/hometunnel-v6-hysteria2-render
 echo 'Hysteria 2 UDP 443 is configured but not enabled.'

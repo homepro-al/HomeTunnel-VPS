@@ -3,27 +3,27 @@
 # Protocol installers provide their own complete authenticated configurations.
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 die() { echo "v6 remaining services: $*" >&2; exit 1; }
 [[ "${EUID}" -eq 0 ]] || die 'run as root'
 command -v systemctl >/dev/null 2>&1 || die 'systemd is required'
-install -d -m 700 "$state_dir" /etc/hexporn-v6
+install -d -m 700 "$state_dir" /etc/hometunnel-v6
 
 # The routing service is intentionally installed before consumers. All direct
 # ports RETURN from its chain; range services are routed only after exceptions.
-install -m 700 "$script_dir/udp-routing.sh" /usr/local/libexec/hexporn-v6-udp-routing
-cat > /etc/systemd/system/hexporn-v6-udp-routing.service <<'EOF'
+install -m 700 "$script_dir/udp-routing.sh" /usr/local/libexec/hometunnel-v6-udp-routing
+cat > /etc/systemd/system/hometunnel-v6-udp-routing.service <<'EOF'
 [Unit]
-Description=Hexporn v6 ordered UDP ingress policy
+Description=HomeTunnel v6 ordered UDP ingress policy
 After=network-online.target
 Wants=network-online.target
-Before=wg-quick@wg0.service hexporn-openvpn-udp.service hysteria2-server.service
+Before=wg-quick@wg0.service hometunnel-openvpn-udp.service hysteria2-server.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/hexporn-v6-udp-routing apply
-ExecStop=/usr/local/libexec/hexporn-v6-udp-routing remove
+ExecStart=/usr/local/libexec/hometunnel-v6-udp-routing apply
+ExecStop=/usr/local/libexec/hometunnel-v6-udp-routing remove
 RemainAfterExit=yes
 
 [Install]
@@ -37,7 +37,7 @@ if [[ ! -e /etc/wireguard/wg0.conf ]]; then
   server_key="$(wg genkey)"
   server_pub="$(printf '%s' "$server_key" | wg pubkey)"
   cat > /etc/wireguard/wg0.conf <<EOF
-# hexporn-v6 managed WireGuard configuration
+# hometunnel-v6 managed WireGuard configuration
 [Interface]
 Address = 10.0.0.1/24
 ListenPort = 4000
@@ -47,32 +47,32 @@ EOF
   printf '%s\n' "$server_pub" > "$state_dir/wireguard-server-public.key"
   chmod 600 /etc/wireguard/wg0.conf "$state_dir/wireguard-server-public.key"
 fi
-install -m 700 "$script_dir/wireguard-accounts.sh" /usr/local/libexec/hexporn-v6-wireguard-accounts
+install -m 700 "$script_dir/wireguard-accounts.sh" /usr/local/libexec/hometunnel-v6-wireguard-accounts
 [[ -f "$state_dir/wireguard-users.json" ]] || printf '[]\n' > "$state_dir/wireguard-users.json"
 chmod 600 "$state_dir/wireguard-users.json"
-cat > /etc/sysctl.d/99-hexporn-v6-wireguard.conf <<'EOF'
+cat > /etc/sysctl.d/99-hometunnel-v6-wireguard.conf <<'EOF'
 net.ipv4.ip_forward = 1
 EOF
-cat > /etc/systemd/system/hexporn-v6-wireguard-nat.service <<'EOF'
+cat > /etc/systemd/system/hometunnel-v6-wireguard-nat.service <<'EOF'
 [Unit]
-Description=Hexporn v6 WireGuard forwarding and NAT
+Description=HomeTunnel v6 WireGuard forwarding and NAT
 After=network-online.target
 Wants=network-online.target
 Before=wg-quick@wg0.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/hexporn-v6-wireguard-nat apply
-ExecStop=/usr/local/libexec/hexporn-v6-wireguard-nat remove
+ExecStart=/usr/local/libexec/hometunnel-v6-wireguard-nat apply
+ExecStop=/usr/local/libexec/hometunnel-v6-wireguard-nat remove
 RemainAfterExit=yes
 
 [Install]
 WantedBy=multi-user.target
 EOF
-install -m 700 "$script_dir/wireguard-nat.sh" /usr/local/libexec/hexporn-v6-wireguard-nat
-chmod 700 /usr/local/libexec/hexporn-v6-wireguard-nat
-cat > /etc/cron.d/hexporn-v6-wireguard-expiry <<'EOF'
-13 0 * * * root /usr/local/libexec/hexporn-v6-wireguard-accounts cleanup >/dev/null 2>&1
+install -m 700 "$script_dir/wireguard-nat.sh" /usr/local/libexec/hometunnel-v6-wireguard-nat
+chmod 700 /usr/local/libexec/hometunnel-v6-wireguard-nat
+cat > /etc/cron.d/hometunnel-v6-wireguard-expiry <<'EOF'
+13 0 * * * root /usr/local/libexec/hometunnel-v6-wireguard-accounts cleanup >/dev/null 2>&1
 EOF
 
 systemctl daemon-reload

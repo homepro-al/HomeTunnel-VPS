@@ -5,18 +5,18 @@ class PortContracts(unittest.TestCase):
  def test_openvpn_health_tracks_actual_listener_owners(self):
   install=(ROOT/'openvpn-install.sh').read_text(encoding='utf-8')
   health=(ROOT/'service-health-v6.sh').read_text(encoding='utf-8')
-  checks={unit:(proto,int(port)) for unit,proto,port in re.findall(r'^(hexporn-openvpn-\S+) ([tu]) (\d+)$',health,re.M)}
-  backend=re.search(r'hexporn-tcp.conf.*?<<.EOF.\n(.*?)\nEOF',install,re.S).group(1)
+  checks={unit:(proto,int(port)) for unit,proto,port in re.findall(r'^(hometunnel-openvpn-\S+) ([tu]) (\d+)$',health,re.M)}
+  backend=re.search(r'hometunnel-tcp.conf.*?<<.EOF.\n(.*?)\nEOF',install,re.S).group(1)
   backend_port=int(re.search(r'^port (\d+)$',backend,re.M).group(1))
   gateway_port=int(re.search(r"\.listen\((\d+),'0.0.0.0'\)",install).group(1))
   tls_port=int(re.search(r'^accept = 0.0.0.0:(\d+)$',install,re.M).group(1))
-  self.assertEqual(checks['hexporn-openvpn-tcp.service'],('t',backend_port))
-  self.assertEqual(checks['hexporn-openvpn-gateway.service'],('t',gateway_port))
-  self.assertEqual(checks['hexporn-openvpn-stunnel.service'],('t',tls_port))
+  self.assertEqual(checks['hometunnel-openvpn-tcp.service'],('t',backend_port))
+  self.assertEqual(checks['hometunnel-openvpn-gateway.service'],('t',gateway_port))
+  self.assertEqual(checks['hometunnel-openvpn-stunnel.service'],('t',tls_port))
   self.assertNotEqual(backend_port,gateway_port)
  def test_hysteria_zivpn_and_udp_custom_targets_match_health(self):
   health=(ROOT/'service-health-v6.sh').read_text()
-  sources=[('hysteria1-render.sh',r'listen_port:(\d+)','hysteria1-server.service'),('zivpn-install.sh',r'listen:":(\d+)"','zivpn.service'),('udp-custom-install.sh',r'listen = ":(\d+)"','hexporn-udp-custom.service')]
+  sources=[('hysteria1-render.sh',r'listen_port:(\d+)','hysteria1-server.service'),('zivpn-install.sh',r'listen:":(\d+)"','zivpn.service'),('udp-custom-install.sh',r'listen = ":(\d+)"','hometunnel-udp-custom.service')]
   routing=(ROOT/'udp-routing.sh').read_text()
   for file,pattern,unit in sources:
    port=int(re.search(pattern,(ROOT/file).read_text()).group(1))

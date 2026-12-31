@@ -4,7 +4,7 @@
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 chain="V6_UDP_INGRESS"
 action="${1:-apply}"
 public_if="${V6_PUBLIC_INTERFACE:-}"
@@ -45,9 +45,9 @@ nft_apply() {
   local policy
   policy="$(mktemp)"
   {
-  if nft list table ip hexporn_v6_udp >/dev/null 2>&1; then echo "delete table ip hexporn_v6_udp"; fi
+  if nft list table ip hometunnel_v6_udp >/dev/null 2>&1; then echo "delete table ip hometunnel_v6_udp"; fi
   cat <<EOF
-table ip hexporn_v6_udp {
+table ip hometunnel_v6_udp {
  chain prerouting {
   type nat hook prerouting priority dstnat; policy accept;
   iifname "$public_if" udp dport { $direct_ports } accept
@@ -71,7 +71,7 @@ EOF
   echo "Applied managed nftables UDP routing on $public_if."
 }
 remove() {
-  if nft list table ip hexporn_v6_udp >/dev/null 2>&1; then nft delete table ip hexporn_v6_udp; fi
+  if nft list table ip hometunnel_v6_udp >/dev/null 2>&1; then nft delete table ip hometunnel_v6_udp; fi
   rm -f "$state_dir/udp-routing.env"
   echo 'Removed managed nftables UDP table.'
 }

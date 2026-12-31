@@ -42,7 +42,7 @@ and isolated test commands remain available for development and other build host
 ## Topology
 
 ```
-VPS assigned IPv4:53/UDP -> hexporn-dns-dispatch
+VPS assigned IPv4:53/UDP -> hometunnel-dns-dispatch
   existing SlowDNS domain -> 127.0.0.1:15353 -> existing OpenSSH TCP22
   new Slipstream domain   -> 127.0.0.1:5300  -> existing OpenSSH TCP22
 ```
@@ -109,7 +109,7 @@ exists; staging refuses to overwrite an identity):
 cd /root/eng
 bash ./slipstream-build.sh
 bash ./slipstream-test.sh prepare \
-  --build /var/cache/hexporn-slipstream/7de506b222c83ae97a19a618e33fe26899af1bd5 \
+  --build /var/cache/hometunnel-slipstream/7de506b222c83ae97a19a618e33fe26899af1bd5 \
   --domain slip-ch.example.com
 bash ./dns-dispatch-build.sh
 bash ./refresh-menu-v6.sh
@@ -120,7 +120,7 @@ Stop any manually running isolated Slipstream/DNSTT test listeners on loopback
 
 ```bash
 cd /root/eng
-dispatcher=/var/cache/hexporn-dns-dispatch/hexporn-dns-dispatch
+dispatcher=/var/cache/hometunnel-dns-dispatch/hometunnel-dns-dispatch
 bash ./dns-dispatch.sh apply \
   --dispatcher "$dispatcher" \
   --dispatcher-sha256 "$(sha256sum "$dispatcher" | awk '{print $1}')"
@@ -154,7 +154,7 @@ Explicit rollback:
 
 ```bash
 cd /root/eng
-bash ./dns-dispatch.sh rollback /var/backups/hexporn-v6/dns-dispatch/PRINTED-BACKUP
+bash ./dns-dispatch.sh rollback /var/backups/hometunnel-v6/dns-dispatch/PRINTED-BACKUP
 ```
 
 Rollback verifies installed file hashes before stopping services. Modified

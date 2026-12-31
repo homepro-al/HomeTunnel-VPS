@@ -7,7 +7,7 @@ set -uo pipefail
 # locating the companion account-management scripts.
 script_path="$(readlink -f -- "${BASH_SOURCE[0]}")"
 script_dir="$(cd -- "$(dirname -- "$script_path")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 source "$script_dir/fresh-transport-options.sh"
 
 # GF visual language, kept terminal-safe: colour is disabled when output is
@@ -118,7 +118,7 @@ show_ports() {
   read -r total2 idle2 < <(awk '/^cpu / {t=0; for(i=2;i<=NF;i++) t+=$i; print t,$5; exit}' /proc/stat)
   work=$((total2-total)); ((work>0)) && cpu="$(awk -v i="$idle2" -v p="$idle" -v t="$work" 'BEGIN {printf "%.1f%%", 100-(i-p)*100/t}')" || cpu='n/a'
   line
-  printf '              %b>>>>  🐉  HEX  ★  SCRIPT  🐉  <<<<%b\n' "$YELLOW" "$NC"
+  printf '              %b>>>>  HOME TUNNEL  ★  SCRIPT  <<<<%b\n' "$YELLOW" "$NC"
   line
   printf '  %b%-7s%b %-18s  %b%-6s%b %-12s  %b%-7s%b %s\n' "$WHITE" "OS:" "$NC" "$os_name" "$WHITE" "Arch:" "$NC" "$arch" "$WHITE" "Cores:" "$NC" "$cores"
   printf '  %b%-7s%b %-18s  %b%-6s%b %-12s  %b%-7s%b %bEN LÍNEA%b\n' "$WHITE" "IP:" "$NC" "$server_ip" "$WHITE" "Hora:" "$NC" "$now" "$WHITE" "Estado:" "$NC" "$GREEN" "$NC"
@@ -323,7 +323,7 @@ utilities_menu() {
 maintenance_menu() {
   while true; do
     clear; menu_title 'CONTROL DE SERVICIOS'
-    item 1 'Reiniciar servicios SSH'; item 2 'Reiniciar servicios UDP'; item 3 'Reiniciar servicios OpenVPN'; item 4 'Reiniciar WireGuard'; item 5 'Reiniciar todos los servicios Hexporn'; item 6 'Crear respaldo del estado administrado'; item 7 'Eliminar cuentas administradas vencidas'; item 8 'Ver registros de protocolos'; item 9 'Iniciar servicio'; item 10 'Detener servicio'; item 11 'Estado de servicios'; item 12 'Instalar / administrar UDPx'; back_item
+    item 1 'Reiniciar servicios SSH'; item 2 'Reiniciar servicios UDP'; item 3 'Reiniciar servicios OpenVPN'; item 4 'Reiniciar WireGuard'; item 5 'Reiniciar todos los servicios HomeTunnel'; item 6 'Crear respaldo del estado administrado'; item 7 'Eliminar cuentas administradas vencidas'; item 8 'Ver registros de protocolos'; item 9 'Iniciar servicio'; item 10 'Detener servicio'; item 11 'Estado de servicios'; item 12 'Instalar / administrar UDPx'; back_item
     read_menu_option x '  ► Opción: ' || return
     case "$x" in
       1) bash "$script_dir/maintenance-v6.sh" restart ssh; pause;; 2) bash "$script_dir/maintenance-v6.sh" restart udp; pause;; 3) bash "$script_dir/maintenance-v6.sh" restart openvpn; pause;; 4) bash "$script_dir/maintenance-v6.sh" restart wireguard; pause;; 5) read -r -p '¿Reiniciar todos los servicios administrados? [s/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" restart all; pause;; 6) bash "$script_dir/maintenance-v6.sh" backup; pause;; 7) read -r -p '¿Eliminar las cuentas administradas vencidas? [s/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" cleanup; pause;; 8) protocol_logs_menu;; 9) service_state_menu start;; 10) service_state_menu stop;; 11) service_state_menu status;; 12) bash "$script_dir/udpx-menu.sh"; pause;; 0) return;; *) printf '%bOpción no válida.%b\n' "$RED" "$NC"; sleep 1;;
@@ -478,6 +478,24 @@ optional_protocols_menu() {
   done
 }
 
+home_tunnel_app_summary() {
+  local ip
+  load_service_options
+  ip="$(curl -fsSL --max-time 3 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')"
+  menu_title 'DATOS PARA LA APP HOME TUNNEL'
+  printf '  %bIP del servidor:%b    %s\n' "$BOLD" "$NC" "$ip"
+  printf '  %bSSH:%b                %s:22  (cuentas: menú 01)\n' "$BOLD" "$NC" "$ip"
+  printf '  %bDNSTT / SlowDNS:%b    UDP 53 -> SSH 22\n' "$BOLD" "$NC"
+  printf '  %bZiVPN / ZIUDP:%b      %s:5667  (cuentas: menú 06)\n' "$BOLD" "$NC" "$ip"
+  printf '  %bContraseña ZiVPN:%b   %s\n' "$BOLD" "$NC" "${V6_ZIVPN_PASSWORD:-}"
+  printf '  %bOfuscación ZiVPN:%b   %s\n' "$BOLD" "$NC" "${V6_ZIVPN_OBFS:-}"
+  printf '  %bHysteria 2:%b         UDP 443  (menú 03)\n' "$BOLD" "$NC"
+  printf '  %bOpenVPN:%b            UDP 1194 (%s)\n' "$BOLD" "$NC" "$state_dir"
+  printf '  %bXray:%b               TCP 443 VLESS Reality (menú 07)\n' "$BOLD" "$NC"
+  echo
+  echo 'Copia estos valores solo desde tu terminal segura; son credenciales.'
+}
+
 while true; do
   load_runtime
   clear
@@ -492,11 +510,12 @@ while true; do
   item 7 'Administrar cuentas Xray (VLESS / VMess / Trojan / Shadowsocks)'
   item 8 'Ver conexiones activas'
   item 9 'Control de servicios (iniciar / detener / reiniciar)'
-  item 10 'Crear respaldo de Hexporn'
+  item 10 'Crear respaldo de HomeTunnel'
   item 11 'Utilidades del sistema (BBR / Netflix)'
   item 12 'Configuración avanzada (dominio / ofuscación)'
   item 13 'Reiniciar servidor'
   item 14 'Configurar protocolos opcionales (Slipstream / MasterDNS / ICMP)'
+  item 15 'Datos para la app Home Tunnel (resumen de conexión)'
   printf '  [%b00%b] %bSalir%b\n' "$RED" "$NC" "$BOLD" "$NC"
   echo
   read_menu_option choice '  ► Selecciona una opción: ' || exit 0
@@ -515,6 +534,7 @@ while true; do
     12) settings_menu ;;
     13) read -r -p '¿Reiniciar el servidor ahora? [s/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && reboot ;;
     14) optional_protocols_menu ;;
+    15) home_tunnel_app_summary; pause ;;
     0) exit 0 ;;
     *) echo 'Opción no válida.'; sleep 1 ;;
   esac

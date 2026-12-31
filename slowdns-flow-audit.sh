@@ -10,7 +10,7 @@ echo '=== UTC time and existing local checks ==='
 date -u
 bash "$script_dir/slowdns-audit.sh" --local || true
 echo '=== Actual unit command and IPv4 listener addresses ==='
-command_line="$(systemctl show hexporn-slowdns.service -p ExecStart --value)"
+command_line="$(systemctl show hometunnel-slowdns.service -p ExecStart --value)"
 printf '%s\n' "$command_line"
 ip -4 -o addr show scope global
 ss -H -lunp 'sport = :53'
@@ -36,7 +36,7 @@ else
   echo '[FAIL] This SSH account does not exist on this VPS.'
 fi
 echo '=== Recent SlowDNS logs (current boot only) ==='
-journalctl -b -u hexporn-slowdns.service --since '5 minutes ago' -n 40 --no-pager
+journalctl -b -u hometunnel-slowdns.service --since '5 minutes ago' -n 40 --no-pager
 echo '=== SSH authentication/forwarding events for this account and localhost ==='
 journalctl -b -u ssh.service --since '5 minutes ago' --no-pager |
   grep -E "($account|127\.0\.0\.1|forward|channel|MaxStartups|throttl)" | tail -n 60 || true

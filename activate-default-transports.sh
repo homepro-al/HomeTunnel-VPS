@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 [[ -s "$state_dir/routes.json" ]] || { echo 'Install ENG first; routes.json is missing.' >&2; exit 1; }
 primary="$(jq -er '.primaryDomain' "$state_dir/routes.json")"
 [[ ! -r "$state_dir/service-options.env" ]] || source "$state_dir/service-options.env"
@@ -17,7 +17,7 @@ apt-get install -y python3-cryptography
 bash "$script_dir/udpx-manage.sh" install
 # Reserve1707 from SocksIP and retire the legacy5455 listener; preserve identity.
 bash "$script_dir/udpx-1707.sh" activate
-for unit in hexporn-bhttp hexporn-bhttp2 hexporn-bhttp-mux hexporn-slowdns hexporn-slipstream hexporn-dns-dispatch hexporn-fastdns hexporn-udpx; do
+for unit in hometunnel-bhttp hometunnel-bhttp2 hometunnel-bhttp-mux hometunnel-slowdns hometunnel-slipstream hometunnel-dns-dispatch hometunnel-fastdns hometunnel-udpx; do
   systemctl enable --now "$unit"
   systemctl is-active --quiet "$unit"
   systemctl is-enabled --quiet "$unit"

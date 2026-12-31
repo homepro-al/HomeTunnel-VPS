@@ -1,6 +1,6 @@
 # Xray in ENG
 
-ENG runs its own pinned Xray-core v26.12.22 binary and `hexporn-xray.service`.
+ENG runs its own pinned Xray-core v26.12.22 binary and `hometunnel-xray.service`.
 It does not replace a separately installed `xray` service. HTTP and REALITY
 listeners bind to loopback; the existing ENG gateway owns ports 80/443.
 Native Shadowsocks uses its own public TCP listener after an account is created.
@@ -66,7 +66,7 @@ installing. Existing connections through the payload gateway or TLS multiplexer
 disconnect when those services restart. Xray itself starts with **no accounts**;
 there is no default/test user or password.
 
-Fresh `install-hexporn.sh` installations perform the same installation and
+Fresh `install-hometunnel.sh` installations perform the same installation and
 require Xray and its expiry timer to be active and enabled at completion.
 
 For separate direct Shadowsocks and REALITY hostnames on first installation:
@@ -195,7 +195,7 @@ OpenVPN, BHTTP, HCR and UDP configurations remain in place. No SlowDNS domain,
 key, MTU, backend, certificate-account policy or firewall range is changed.
 Future routing renders reapply the Xray overlay when settings exist.
 
-Touched deployment files are backed up under `/var/backups/hexporn-v6/xray-*`;
+Touched deployment files are backed up under `/var/backups/hometunnel-v6/xray-*`;
 deployment failures restore those files and attempt to recover prior services.
 Account configuration changes are validated with the real core before replacing
 the live account/config files; failed restarts restore their previous contents.
@@ -215,7 +215,7 @@ The StatsService API listens on loopback TCP 13111 (13112 if an existing
 Shadowsocks listener uses 13111). Read counters without resetting them:
 
 ```bash
-/usr/local/libexec/hexporn-xray api statsquery --server=127.0.0.1:13111 --pattern=user
+/usr/local/libexec/hometunnel-xray api statsquery --server=127.0.0.1:13111 --pattern=user
 ```
 
 Use the address in the running Xray config if the alternate port applies.

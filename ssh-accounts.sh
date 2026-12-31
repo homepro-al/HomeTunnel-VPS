@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 # Serialize the complete read/modify/render transaction, including expiry jobs.
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 install -d -m 700 "$state_dir"
@@ -66,7 +66,7 @@ commit() { local temp; temp="$(mktemp "$state_dir/.ssh-users.XXXXXX")"; printf '
 managed() { jq -e --arg name "$1" '.[] | select(.name == $name)' "$store" >/dev/null; }
 
 retire_app_credentials() {
-  [[ -s /etc/hexporn-app-auth/devices.json || -e /etc/ssh/hexporn-app-keys/"$1" ]] || return 0
+  [[ -s /etc/hometunnel-app-auth/devices.json || -e /etc/ssh/hometunnel-app-keys/"$1" ]] || return 0
   local helper
   helper="$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/app-ssh-auth.py"
   [[ -f "$helper" ]] || { echo 'App credential manager is missing; account deletion stopped.' >&2; return 1; }
@@ -194,22 +194,22 @@ case "$action" in
     printf '  %bExpiry%b     : %b%s%b\n' "$WHITE" "$NC" "$YELLOW" "$expiry" "$NC"
     printf '%b--------------------------------------------------------------%b\n' "$CYAN" "$NC"
     printf '  SSH Port   : 22, 143\n  Dropbear   : 143 (local)\n  SSL/TLS    : 443\n  SSL/WS     : 443\n  WebSocket  : 80, 8080, 8880, 2082, 2086\n  SlowDNS    : 53/UDP\n  UDP Custom : 50001-65535 (UDP)\n  SocksIP UDP: 1195-3999 (UDP)\n'
-    if [[ -s "$state_dir/hcr.env" ]] || systemctl cat hexporn-hcr.service >/dev/null 2>&1; then
+    if [[ -s "$state_dir/hcr.env" ]] || systemctl cat hometunnel-hcr.service >/dev/null 2>&1; then
       HCR_PORT=8881
       if [[ -s "$state_dir/hcr.env" ]]; then
         source "$state_dir/hcr.env"
       else
-        detected_port="$(systemctl cat hexporn-hcr.service 2>/dev/null | sed -nE 's/.*--listen :([0-9]+).*/\1/p' | head -n 1)"
+        detected_port="$(systemctl cat hometunnel-hcr.service 2>/dev/null | sed -nE 's/.*--listen :([0-9]+).*/\1/p' | head -n 1)"
         HCR_PORT="${detected_port:-8881}"
       fi
       printf '  HCR NTLS   : %s:%s (HTTP Custom HCR)\n' "$slowdns_ip" "$HCR_PORT"
     fi
-    if [[ -s "$state_dir/hcr-tls.env" ]] || systemctl cat hexporn-hcr-tls.service >/dev/null 2>&1; then
+    if [[ -s "$state_dir/hcr-tls.env" ]] || systemctl cat hometunnel-hcr-tls.service >/dev/null 2>&1; then
       HCR_TLS_PORT=8444
       if [[ -s "$state_dir/hcr-tls.env" ]]; then
         source "$state_dir/hcr-tls.env"
       else
-        detected_port="$(systemctl cat hexporn-hcr-tls.service 2>/dev/null | sed -nE 's/.*--listen :([0-9]+).*/\1/p' | head -n 1)"
+        detected_port="$(systemctl cat hometunnel-hcr-tls.service 2>/dev/null | sed -nE 's/.*--listen :([0-9]+).*/\1/p' | head -n 1)"
         HCR_TLS_PORT="${detected_port:-8444}"
       fi
       printf '  HCR TLS    : %s:%s (HTTP Custom HCR)\n' "$domain" "$HCR_TLS_PORT"

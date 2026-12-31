@@ -28,7 +28,7 @@ spec=importlib.util.spec_from_file_location('cleanup',root/'legacy-udp-cleanup.p
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 def run(args,check=True):
     return subprocess.run(args,check=check,capture_output=True,text=True,timeout=10)
-run(['nft','add','table','ip','hexporn_v6_udp'])
+run(['nft','add','table','ip','hometunnel_v6_udp'])
 assert m.native_ready(False)  # No SocksIP table exists or is required.
 active=[]
 for name in m.TOOLS:

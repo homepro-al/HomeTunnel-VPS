@@ -4,8 +4,8 @@ set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'Linux amd64 is required.' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
-if [[ -e /etc/systemd/system/hexporn-hcr-tls.service ]]; then
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
+if [[ -e /etc/systemd/system/hometunnel-hcr-tls.service ]]; then
  echo 'HCR TLS is already installed. Use the HCR TLS service controls for status and restart.'
  exit 0
 fi
@@ -13,7 +13,7 @@ tmp_dir=$(mktemp -d)
 unit_pending=0
 cleanup() {
   if (( unit_pending )); then
-    systemctl disable --now hexporn-hcr-tls.service >/dev/null 2>&1 || true
+    systemctl disable --now hometunnel-hcr-tls.service >/dev/null 2>&1 || true
     rm -f -- "$unit"
     systemctl daemon-reload || true
   fi
@@ -40,7 +40,7 @@ chmod 700 "$source_binary"
 hcr_options=$(HCR_MAX_DOWNLOAD_FRAME="$frame" HCR_DOWNLOAD_POLL_TIMEOUT="$poll" python3 "$script_dir/hcr-settings.py" --binary "$source_binary")
 [[ -z $(ss -H -ltn "sport = :$port") ]] || { echo "TCP $port is already occupied." >&2; exit 1; }
 [[ -n $(ss -H -ltn 'sport = :22') ]] || { echo 'OpenSSH must be listening on TCP 22.' >&2; exit 1; }
-unit=/etc/systemd/system/hexporn-hcr-tls.service
+unit=/etc/systemd/system/hometunnel-hcr-tls.service
 [[ ! -e $unit ]] || { echo 'HCR TLS is already installed. Use service controls to restart it; no files changed.' >&2; exit 1; }
 # Use the same certificate paths as eng, so certificate renewal does not leave a copied certificate stale.
 [[ -r "$state_dir/runtime.env" ]] && source "$state_dir/runtime.env"
@@ -56,14 +56,14 @@ domain=$(jq -r '.primaryDomain // empty' "$state_dir/routes.json")
 cert_pub=$(openssl x509 -in "$cert_file" -pubkey -noout)
 key_pub=$(openssl pkey -in "$key_file" -passin pass: -pubout)
 [[ $cert_pub == "$key_pub" ]] || { echo 'Certificate and private key do not match.' >&2; exit 1; }
-install -d -o root -g root -m 700 /opt/hexporn-hcr-tls
-install -o root -g root -m 755 "$source_binary" /opt/hexporn-hcr-tls/hcr-server
-version=$(/opt/hexporn-hcr-tls/hcr-server -version)
+install -d -o root -g root -m 700 /opt/hometunnel-hcr-tls
+install -o root -g root -m 755 "$source_binary" /opt/hometunnel-hcr-tls/hcr-server
+version=$(/opt/hometunnel-hcr-tls/hcr-server -version)
 [[ $version =~ ^hcr-server\ version\ [0-9]+\.[0-9]+\.[0-9]+(\ -\ Patch\ [1-9][0-9]*)?$ ]] || { echo 'Unexpected HCR version output.' >&2; exit 1; }
 unit_pending=1
 cat > "$unit" <<EOF
 [Unit]
-Description=Hexporn HCR TLS SSH transport
+Description=HomeTunnel HCR TLS SSH transport
 Wants=network-online.target
 After=network-online.target ssh.service sshd.service
 StartLimitIntervalSec=60
@@ -72,8 +72,8 @@ StartLimitBurst=3
 [Service]
 Type=exec
 User=root
-WorkingDirectory=/opt/hexporn-hcr-tls
-ExecStart=/opt/hexporn-hcr-tls/hcr-server --listen :$port --target 127.0.0.1:22 --transport tls --tls-cert $cert_file --tls-key $key_file $hcr_options
+WorkingDirectory=/opt/hometunnel-hcr-tls
+ExecStart=/opt/hometunnel-hcr-tls/hcr-server --listen :$port --target 127.0.0.1:22 --transport tls --tls-cert $cert_file --tls-key $key_file $hcr_options
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=15s
@@ -88,7 +88,7 @@ ProtectHome=read-only
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=true
-ReadOnlyPaths=/opt/hexporn-hcr-tls
+ReadOnlyPaths=/opt/hometunnel-hcr-tls
 LimitNOFILE=4096
 LimitCORE=0
 TasksMax=512
@@ -102,9 +102,9 @@ EOF
 chmod 644 "$unit"
 systemd-analyze verify "$unit"
 systemctl daemon-reload
-systemctl enable --now hexporn-hcr-tls.service
+systemctl enable --now hometunnel-hcr-tls.service
 sleep 3
-systemctl is-active --quiet hexporn-hcr-tls.service || { journalctl -u hexporn-hcr-tls -n 30 --no-pager; exit 1; }
+systemctl is-active --quiet hometunnel-hcr-tls.service || { journalctl -u hometunnel-hcr-tls -n 30 --no-pager; exit 1; }
 [[ -n $(ss -H -ltn "sport = :$port") ]] || { echo 'Service has not opened the test port.' >&2; exit 1; }
 timeout 10 openssl s_client -connect "127.0.0.1:$port" -servername "$domain" -verify_hostname "$domain" -verify_return_error -CAfile "$cert_file" -CApath /etc/ssl/certs -brief </dev/null || { echo 'HCR TLS certificate/handshake verification failed.' >&2; exit 1; }
 install -d -m 700 "$state_dir"

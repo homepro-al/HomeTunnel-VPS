@@ -303,7 +303,7 @@ func (d *dispatcher) replies(b *backend) {
 }
 
 func main() {
-	path := flag.String("config", "/etc/hexporn-v6/dns-dispatch.json", "managed configuration")
+	path := flag.String("config", "/etc/hometunnel-v6/dns-dispatch.json", "managed configuration")
 	check := flag.Bool("check", false, "validate without binding")
 	flag.Parse()
 	data, e := os.ReadFile(*path)

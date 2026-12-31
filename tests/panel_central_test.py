@@ -166,8 +166,8 @@ class AgentTests(unittest.TestCase):
             original=(agent_install.STATE/'config.json').read_bytes()
             pairing.assert_called_once_with('https://panel.example.com:8445','/api/agent/pair',{'code':'c'*32})
             self.assertNotIn('b'*43,output.getvalue())
-            self.assertTrue((agent_install.UNITS/'hexporn-panel-agent.service').is_file())
-            self.assertFalse((agent_install.UNITS/'hexporn-panel.service').exists())
+            self.assertTrue((agent_install.UNITS/'hometunnel-panel-agent.service').is_file())
+            self.assertFalse((agent_install.UNITS/'hometunnel-panel.service').exists())
             with patch.object(agent_install.getpass,'getpass',side_effect=AssertionError('update must not re-pair')):
                 agent_install.main()
             self.assertEqual(original,(agent_install.STATE/'config.json').read_bytes())
@@ -175,7 +175,7 @@ class AgentTests(unittest.TestCase):
             for call in commands.call_args_list:
                 args=call.args[0]
                 if 'restart' in args:
-                    self.assertEqual(('systemctl','restart','hexporn-panel-helper.service','hexporn-panel-agent.service'),args)
+                    self.assertEqual(('systemctl','restart','hometunnel-panel-helper.service','hometunnel-panel-agent.service'),args)
 
     def test_ledger_prevents_replay_after_restart(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -213,8 +213,8 @@ class AgentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 origin(value)
         unit = agent_install.unit()
-        self.assertIn('User=hexporn-panel', unit)
-        self.assertIn('StateDirectory=hexporn-agent', unit)
+        self.assertIn('User=hometunnel-panel', unit)
+        self.assertIn('StateDirectory=hometunnel-agent', unit)
         self.assertIn('CapabilityBoundingSet=\n', unit)
         self.assertNotIn('ListenStream', unit)
 

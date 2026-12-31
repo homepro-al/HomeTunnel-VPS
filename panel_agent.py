@@ -13,8 +13,8 @@ import ssl
 import time
 from urllib.parse import urlsplit
 
-CONFIG = Path('/etc/hexporn-panel-agent/config.json')
-SOCKET = '/run/hexporn-panel/control.sock'
+CONFIG = Path('/etc/hometunnel-panel-agent/config.json')
+SOCKET = '/run/hometunnel-panel/control.sock'
 
 
 class Unauthorized(Exception):
@@ -118,7 +118,7 @@ def main():
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
     url = origin(config['central'])
-    directory = Path('/var/lib/hexporn-agent')
+    directory = Path('/var/lib/hometunnel-agent')
     # An accidental second agent must not race for this server's requests.
     with (directory / 'agent.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

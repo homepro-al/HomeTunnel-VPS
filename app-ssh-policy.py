@@ -8,10 +8,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-POLICY = Path('/etc/ssh/hexporn-app-policy.conf')
-KEYS = Path('/etc/ssh/hexporn-app-keys')
+POLICY = Path('/etc/ssh/hometunnel-app-policy.conf')
+KEYS = Path('/etc/ssh/hometunnel-app-keys')
 ADMIN = Path('/etc/ssh/sshd_config')
-BACKUPS = Path('/var/backups/hexporn-v6/app-ssh-policy')
+BACKUPS = Path('/var/backups/hometunnel-v6/app-ssh-policy')
 
 
 def modes(m):
@@ -125,7 +125,7 @@ def set_mode(m, username, mode):
     saved = {str(p): {'data': base64.b64encode(p.read_bytes()).decode(), 'mode': p.stat().st_mode & 0o777}
              if p.exists() else None for p in paths}
     m.atomic(backup / 'files.json', json.dumps(saved, indent=2).encode())
-    services = ['ssh.service'] + (['hexporn-v6-ssh-backend.service'] if backend.exists() else [])
+    services = ['ssh.service'] + (['hometunnel-v6-ssh-backend.service'] if backend.exists() else [])
     def reload():
         for service in services:
             # HUP re-reads sshd configuration without terminating authenticated sessions.

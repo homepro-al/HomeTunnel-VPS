@@ -1,18 +1,20 @@
-# Multi Script
+# Home Tunnel ★ VPS Script
 
-Ejecuta como `root` en Debian 13 (recomendado). Ingresa un token de la API DNS de Cloudflare para solicitar un certificado de Let's Encrypt, o déjalo vacío para generar uno autofirmado.
+Panel de servidor VPS para la app **Home Tunnel** (fork personalizado). Ejecuta como `root` en Debian 12/13 o Ubuntu 22.04/24.04/25.04/25.10. Ingresa un token de la API DNS de Cloudflare para solicitar un certificado de Let's Encrypt, o déjalo vacío para generar uno autofirmado.
+
+> **Antes de instalar:** reemplaza `homepro-al` en `install-hometunnel.sh` y en el enlace de abajo por el nombre de tu cuenta de GitHub donde hiciste el fork, y `TU_CORREO@ejemplo.com` por tu correo de contacto ACME.
 
 ## Instalación
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/JotchuaST/HexScript/main/install-hexporn.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/homepro-al/HomeTunnel-VPS/main/install-hometunnel.sh)
 ```
 
 Si descargaste un archivo comprimido, extráelo y ejecuta:
 
 ```bash
 chmod +x *.sh
-bash ./install-hexporn.sh
+bash ./install-hometunnel.sh
 ```
 
 ## Protocolos y puertos

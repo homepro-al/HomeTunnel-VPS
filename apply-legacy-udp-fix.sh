@@ -4,9 +4,9 @@ set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 [[ $EUID -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-nft list table ip hexporn_v6_udp >/dev/null
-install -d -m 700 /var/backups/hexporn-v6
-backup="$(mktemp -d "/var/backups/hexporn-v6/legacy-udp-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
+nft list table ip hometunnel_v6_udp >/dev/null
+install -d -m 700 /var/backups/hometunnel-v6
+backup="$(mktemp -d "/var/backups/hometunnel-v6/legacy-udp-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
 umask 077
 snapshot() {
  local tool="$1" destination="$2" status=0
@@ -30,13 +30,13 @@ for tool in iptables-save iptables-nft-save iptables-legacy-save ip6tables-save 
  fi
 done
 # Preserve prior managed unit/drop-ins as well as the live rule snapshots.
-for unit in hexporn-firewall-migration.service hexporn-udp-custom.service hexporn-v6-udp-routing.service netfilter-persistent.service nftables.service iptables.service ip6tables.service; do
+for unit in hometunnel-firewall-migration.service hometunnel-udp-custom.service hometunnel-v6-udp-routing.service netfilter-persistent.service nftables.service iptables.service ip6tables.service; do
   if [[ -f "/etc/systemd/system/$unit" ]]; then cp -a "/etc/systemd/system/$unit" "$backup/$unit"; fi
   if [[ -d "/etc/systemd/system/$unit.d" ]]; then cp -a "/etc/systemd/system/$unit.d" "$backup/$unit.d"; fi
 done
 bash "$script_dir/install-firewall-guard.sh"
 # Explicit execution repairs an already-active RemainAfterExit migration unit.
-systemctl restart hexporn-firewall-migration.service
+systemctl restart hometunnel-firewall-migration.service
 
 echo "Removed only obsolete ENG UDP Custom catch-all rules. Firewall backup: $backup"
 echo 'No VPN service was restarted; SlowDNS domain, keys, MTU, backend and account policy are unchanged.'

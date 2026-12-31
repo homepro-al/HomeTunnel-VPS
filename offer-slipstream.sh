@@ -5,7 +5,7 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 primary="${1:-}"
 slowdns="${2:-}"
 value="${3:-${V6_SLIPSTREAM_DOMAIN:-}}"
-state="${V6_STATE_DIR:-/etc/hexporn-v6}/dns-dispatch-state.json"
+state="${V6_STATE_DIR:-/etc/hometunnel-v6}/dns-dispatch-state.json"
 if [[ -s "$state" ]]; then
   existing="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["slipDomain"])' "$state")"
   if [[ -n "$value" && "$value" != "$existing" ]]; then

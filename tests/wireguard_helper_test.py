@@ -31,11 +31,11 @@ class WireguardHelperTest(unittest.TestCase):
             source = re.sub(r'^\[\[ .*EUID.*\n', '', source, flags=re.M)
             source = source.replace('client_dir="/etc/wireguard/clients"', 'client_dir="' + clients.as_posix() + '"')
             source = source.replace('config="/etc/wireguard/wg0.conf"', 'config="' + config.as_posix() + '"')
-            source = source.replace('/usr/local/lib/hexporn-v6/ui-v6.sh', (runtime / 'ui-v6.sh').as_posix())
+            source = source.replace('/usr/local/lib/hometunnel-v6/ui-v6.sh', (runtime / 'ui-v6.sh').as_posix())
             tools = ('install() { mkdir -p "${@: -1}"; }\n'
                      'flock() { :; }\nwg() { :; }\n'
                      'jq() { if [[ $1 == -r ]]; then printf "eddy\\t10.0.0.2\\t2027-11-04\\n"; fi; }\n')
-            helper = libexec / 'hexporn-v6-wireguard-accounts'
+            helper = libexec / 'hometunnel-v6-wireguard-accounts'
             helper.write_bytes((tools + source).encode('utf-8'))
             for destination, enabled in ((libexec, local_ui), (runtime, runtime_ui)):
                 if enabled:

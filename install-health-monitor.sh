@@ -2,40 +2,40 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-install -d -m 755 /usr/local/lib/hexporn-v6
-if [[ ! "$script_dir/service-health-v6.sh" -ef /usr/local/lib/hexporn-v6/service-health-v6.sh ]]; then
-  install -m 755 "$script_dir/service-health-v6.sh" /usr/local/lib/hexporn-v6/service-health-v6.sh
+install -d -m 755 /usr/local/lib/hometunnel-v6
+if [[ ! "$script_dir/service-health-v6.sh" -ef /usr/local/lib/hometunnel-v6/service-health-v6.sh ]]; then
+  install -m 755 "$script_dir/service-health-v6.sh" /usr/local/lib/hometunnel-v6/service-health-v6.sh
 fi
-cat >/etc/systemd/system/hexporn-health.service <<'UNIT'
+cat >/etc/systemd/system/hometunnel-health.service <<'UNIT'
 [Unit]
-Description=Hexporn guarded local service health checks
+Description=HomeTunnel guarded local service health checks
 After=network-online.target
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/hexporn-v6/service-health-v6.sh
+ExecStart=/usr/local/lib/hometunnel-v6/service-health-v6.sh
 TimeoutStartSec=15min
 UMask=0077
 UNIT
-cat >/etc/systemd/system/hexporn-health.timer <<'UNIT'
+cat >/etc/systemd/system/hometunnel-health.timer <<'UNIT'
 [Unit]
-Description=Periodic Hexporn service health checks
+Description=Periodic HomeTunnel service health checks
 [Timer]
 OnBootSec=5min
 OnUnitInactiveSec=3min
-Unit=hexporn-health.service
+Unit=hometunnel-health.service
 [Install]
 WantedBy=timers.target
 UNIT
 # Per-service journal rate limits retain diagnostics without changing global logs.
-for unit in hexporn-v6-tlsmux hexporn-v6-payloadgate hexporn-v6-sshws hexporn-slowdns hysteria1-server hysteria2-server zivpn hexporn-udp-custom hexporn-socksip hexporn-hcr hexporn-hcr-tls hexporn-bhttp; do
+for unit in hometunnel-v6-tlsmux hometunnel-v6-payloadgate hometunnel-v6-sshws hometunnel-slowdns hysteria1-server hysteria2-server zivpn hometunnel-udp-custom hometunnel-socksip hometunnel-hcr hometunnel-hcr-tls hometunnel-bhttp; do
   systemctl cat "$unit" >/dev/null 2>&1 || continue
   install -d -m 755 "/etc/systemd/system/$unit.service.d"
-  printf '[Service]\nLogRateLimitIntervalSec=30s\nLogRateLimitBurst=1000\n' >"/etc/systemd/system/$unit.service.d/70-hexporn-log-limits.conf"
+  printf '[Service]\nLogRateLimitIntervalSec=30s\nLogRateLimitBurst=1000\n' >"/etc/systemd/system/$unit.service.d/70-hometunnel-log-limits.conf"
 done
-# Only rotate Hexporn-owned file logs; never replace system log policies.
+# Only rotate HomeTunnel-owned file logs; never replace system log policies.
 install -d -m 755 /etc/logrotate.d
-cat >/etc/logrotate.d/hexporn <<'LOGS'
-/var/log/hexporn/*.log {
+cat >/etc/logrotate.d/hometunnel <<'LOGS'
+/var/log/hometunnel/*.log {
     daily
     maxsize 20M
     rotate 7
@@ -48,5 +48,5 @@ cat >/etc/logrotate.d/hexporn <<'LOGS'
 }
 LOGS
 systemctl daemon-reload
-systemctl enable --now hexporn-health.timer
-echo 'Hexporn health timer and scoped log limits installed.'
+systemctl enable --now hometunnel-health.timer
+echo 'HomeTunnel health timer and scoped log limits installed.'

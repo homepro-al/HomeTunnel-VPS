@@ -17,7 +17,7 @@ ss() {{ if [[ $* == *':90 )'* ]]; then printf '%s\\n' '{sockets}'; fi; }}
 systemctl() {{
  if [[ $1 == is-active ]]; then return {0 if socket_active else 1}; fi
  if [[ $* == *' -p Listen '* ]]; then echo '0.0.0.0:8180 (Stream)'; return; fi
- if [[ $2 == hexporn-bhttp.service ]]; then echo {main}; else echo {proxy}; fi
+ if [[ $2 == hometunnel-bhttp.service ]]; then echo {main}; else echo {proxy}; fi
 }}
 '''
         return subprocess.run([BASH, '-c', source + setup + '\nbhttp_select_ports; echo "${BHTTP_SELECTED_PORTS[*]}"'], capture_output=True, text=True)
@@ -51,7 +51,7 @@ systemctl() {{
         code = function + r'''
 BHTTP_ENGINE=crisdev; BHTTP_PORTS="90 8180 8081"
 listener_one() { echo "$3"; [[ $3 != 8081 ]]; }
-listener hexporn-bhttp.service t 90
+listener hometunnel-bhttp.service t 90
 '''
         result = subprocess.run([BASH, '-c', code], capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
@@ -62,21 +62,21 @@ class CrisdevMigrationTest(unittest.TestCase):
     def test_activation_failure_restores_legacy_engine_and_socket(self):
         source = (ROOT / 'apply-bhttp-crisdev.sh').read_text(encoding='utf-8')
         source = source[source.index('restore() {'):]
-        source = source.replace('install -d -m 700 /opt/hexporn-bhttp', 'install -d -m 700 "$root/opt/hexporn-bhttp"')
+        source = source.replace('install -d -m 700 /opt/hometunnel-bhttp', 'install -d -m 700 "$root/opt/hometunnel-bhttp"')
         policy = (ROOT / 'bhttp-policy.sh').read_text(encoding='utf-8')
         setup = r'''
 set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 script_dir="$root/scripts"; state_dir="$root/state"; base="$root/backups"
-unit="$root/etc/systemd/system/hexporn-bhttp.service"; binary="$root/opt/hexporn-bhttp/bhttp-server"; socket_unit="$root/etc/systemd/system/hexporn-bhttp-alt.socket"; proxy_unit="$root/etc/systemd/system/hexporn-bhttp-alt.service"
+unit="$root/etc/systemd/system/hometunnel-bhttp.service"; binary="$root/opt/hometunnel-bhttp/bhttp-server"; socket_unit="$root/etc/systemd/system/hometunnel-bhttp-alt.socket"; proxy_unit="$root/etc/systemd/system/hometunnel-bhttp-alt.service"
 files=("$unit" "$binary" "$state_dir/bhttp.env" "$socket_unit" "$proxy_unit")
-units=(hexporn-bhttp.service hexporn-bhttp-alt.socket hexporn-bhttp-alt.service)
+units=(hometunnel-bhttp.service hometunnel-bhttp-alt.socket hometunnel-bhttp-alt.service)
 mkdir -p "$script_dir" "$state_dir" "$(dirname "$unit")" "$(dirname "$binary")"
-printf 'ExecStart=/opt/hexporn-bhttp/bhttp-server --port 90\n' > "$unit"
+printf 'ExecStart=/opt/hometunnel-bhttp/bhttp-server --port 90\n' > "$unit"
 printf 'legacy engine' > "$binary"
-printf 'Description=Hexporn BHTTP alternate port socket\nlegacy socket' > "$socket_unit"
-printf 'Description=Hexporn BHTTP alternate port proxy\nlegacy proxy' > "$proxy_unit"
+printf 'Description=HomeTunnel BHTTP alternate port socket\nlegacy socket' > "$socket_unit"
+printf 'Description=HomeTunnel BHTTP alternate port proxy\nlegacy proxy' > "$proxy_unit"
 printf 'BHTTP_PORT=90\nBHTTP_PORTS="90 8180"\n' > "$state_dir/bhttp.env"
 printf 'bhttp_select_ports() { BHTTP_SELECTED_PORTS=(90 8180 8081); }\n' > "$script_dir/bhttp-ports.sh"
 install() {
@@ -107,7 +107,7 @@ grep -q -- '--port 90' "$unit"
 grep -q 'legacy socket' "$socket_unit"
 grep -q 'legacy proxy' "$proxy_unit"
 grep -q 'BHTTP_PORTS="90 8180"' "$state_dir/bhttp.env"
-grep -q 'start hexporn-bhttp-alt.socket' "$root/calls"
+grep -q 'start hometunnel-bhttp-alt.socket' "$root/calls"
 '''
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / 'migration.sh'

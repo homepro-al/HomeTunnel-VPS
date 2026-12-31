@@ -19,12 +19,12 @@ ROOT=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location('eng_fastdns_checks',ROOT/'fastdns-manage.py')
 checks=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checks)
-UNIT='hexporn-udpx.service'
+UNIT='hometunnel-udpx.service'
 UNIT_FILE=Path('/etc/systemd/system')/UNIT
-BASE=Path('/etc/hexporn-v6')
+BASE=Path('/etc/hometunnel-v6')
 STATE=BASE/'udpx.json'
-SCRIPT=Path('/usr/local/libexec/hexporn-udpx.py')
-KEY=Path('/var/lib/hexporn-udpx/server.key')
+SCRIPT=Path('/usr/local/libexec/hometunnel-udpx.py')
+KEY=Path('/var/lib/hometunnel-udpx/server.key')
 MARKER='# ENG-UDPX-JotchuaST-UDPA\n'
 SOURCE=ROOT/'udpx-server-jotchua.py'
 SOURCE_COMMIT='c9eaf233b065c2f41dc63d34476b46477d06032e'
@@ -62,8 +62,8 @@ def key_json(private):
 def unit_text(host,port):
     return MARKER+f'''[Unit]
 Description=ENG UDPx/UDPA relay to existing OpenVPN
-Requires=hexporn-openvpn-udp.service
-After=network-online.target hexporn-openvpn-udp.service hexporn-firewall-migration.service hexporn-v6-udp-routing.service
+Requires=hometunnel-openvpn-udp.service
+After=network-online.target hometunnel-openvpn-udp.service hometunnel-firewall-migration.service hometunnel-v6-udp-routing.service
 [Service]
 Type=simple
 DynamicUser=yes
@@ -196,7 +196,7 @@ def uninstall():
     data=load()
     if data.get('migration1707Backup'):
         raise ValueError('Primero revierte la migración 1707: bash ./udpx-1707.sh rollback '+data['migration1707Backup'])
-    backup=Path('/var/backups/hexporn-v6/udpx')/time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())
+    backup=Path('/var/backups/hometunnel-v6/udpx')/time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())
     backup.mkdir(parents=True,mode=0o700,exist_ok=False)
     for path in (KEY,SCRIPT,UNIT_FILE,STATE):
         if path.is_symlink():
@@ -225,7 +225,7 @@ def upgrade_existing(data):
         if reservation.get('phase')!='active':raise ValueError('La migración UDPX 1707 está incompleta; reviértela antes de actualizar')
     if port==1707 and not marker.is_file():
         raise ValueError('Falta la reserva UDPX 1707; ejecuta primero la migración administrada')
-    backup=Path('/var/backups/hexporn-v6/udpx')/('upstream-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()))
+    backup=Path('/var/backups/hometunnel-v6/udpx')/('upstream-'+time.strftime('%Y%m%dT%H%M%SZ',time.gmtime()))
     backup.mkdir(parents=True,mode=0o700,exist_ok=False)
     files=(KEY,SCRIPT,UNIT_FILE,STATE)
     for index,path in enumerate(files):
@@ -325,7 +325,7 @@ def main():
         raise ValueError('Ejecuta como root en Linux')
     os.umask(0o077)
     import fcntl
-    with open('/run/lock/hexporn-udpx.lock','w') as lock:
+    with open('/run/lock/hometunnel-udpx.lock','w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         if args.action=='install':install(args)
         elif args.action=='audit':audit()

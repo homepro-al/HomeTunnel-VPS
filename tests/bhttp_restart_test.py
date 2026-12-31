@@ -30,15 +30,15 @@ class BhttpRestartTest(unittest.TestCase):
         result = self.run_restart(":")
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
-        self.assertLess(lines.index("stop hexporn-bhttp-alt.socket hexporn-bhttp-alt.service"), lines.index("restart hexporn-bhttp.service"))
-        self.assertLess(lines.index("restart hexporn-bhttp.service"), lines.index("start hexporn-bhttp-alt.socket"))
+        self.assertLess(lines.index("stop hometunnel-bhttp-alt.socket hometunnel-bhttp-alt.service"), lines.index("restart hometunnel-bhttp.service"))
+        self.assertLess(lines.index("restart hometunnel-bhttp.service"), lines.index("start hometunnel-bhttp-alt.socket"))
 
     def test_backend_only_install(self):
-        result = self.run_restart('if [[ $1 == cat && $2 == hexporn-bhttp-alt.socket ]]; then return 1; fi')
+        result = self.run_restart('if [[ $1 == cat && $2 == hometunnel-bhttp-alt.socket ]]; then return 1; fi')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("start hexporn-bhttp-alt.socket", result.stdout)
+        self.assertNotIn("start hometunnel-bhttp-alt.socket", result.stdout)
 
     def test_stop_failure_aborts_restart(self):
         result = self.run_restart('if [[ $1 == stop ]]; then return 1; fi')
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("restart hexporn-bhttp.service", result.stdout)
+        self.assertNotIn("restart hometunnel-bhttp.service", result.stdout)

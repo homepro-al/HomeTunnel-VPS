@@ -63,7 +63,7 @@ and configure delegation/address records separately. A global IPv6 address
 alone does not establish external IPv6 reachability.
 
 NOTRACK is limited to selected assigned VPS addresses, inbound UDP destination
-53 and outbound UDP source 53. It uses only `inet hexporn_slowdns_notrack`,
+53 and outbound UDP source 53. It uses only `inet hometunnel_slowdns_notrack`,
 with service start/stop hooks. It does not add firewall allow rules or NAT,
 and never flushes another table. Enable only when your host permits untracked
 DNS packets and this listener does not require connection-tracked DNAT/SNAT.
@@ -72,12 +72,12 @@ It is not a replacement for the legacy catch-all cleanup.
 ## Backups and rollback
 
 Upgrades and network changes disconnect sessions for the selected protocol.
-They save files under `/var/backups/hexporn-v6/epro/` and print the exact rollback
+They save files under `/var/backups/hometunnel-v6/epro/` and print the exact rollback
 command. Failed activation restores the previous files and starts the previous
 service. For a later client compatibility failure, use that printed command:
 
 ```bash
-bash ./apply-epro-updates.sh --rollback /var/backups/hexporn-v6/epro/EXACT-BACKUP
+bash ./apply-epro-updates.sh --rollback /var/backups/hometunnel-v6/epro/EXACT-BACKUP
 ```
 
 Roll back multiple changes in reverse order. Reconnect the app after every

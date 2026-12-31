@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-install_dir="/etc/hexporn-v6"
-runtime_dir="/usr/local/lib/hexporn-v6"
+install_dir="/etc/hometunnel-v6"
+runtime_dir="/usr/local/lib/hometunnel-v6"
 
 die() { echo "v6 staging: $*" >&2; exit 1; }
 [[ "${EUID}" -eq 0 ]] || die "run as root"
@@ -26,7 +26,7 @@ install -m 755 "$script_dir"/*.py "$runtime_dir/"
 install -m 644 "$script_dir/tlsmux/main.go" "$runtime_dir/tlsmux/main.go"
 install -m 644 "$script_dir/payloadgate/main.go" "$runtime_dir/payloadgate/main.go"
 install -m 644 "$script_dir/sshws/main.go" "$runtime_dir/sshws/main.go"
-ln -sfn "$runtime_dir/menu-v6.sh" /usr/local/bin/hexporn-v6-menu
+ln -sfn "$runtime_dir/menu-v6.sh" /usr/local/bin/hometunnel-v6-menu
 ln -sfn "$runtime_dir/menu-v6.sh" /usr/local/bin/menu
 # Fresh Debian installations can have dropbear-bin installed without an
 # enabled packaged Dropbear unit, which means no host key has been generated
@@ -45,12 +45,12 @@ if [[ "$state_dir" != "$install_dir" ]]; then
   install -m 600 "$state_dir/nginx-plain.conf" "$install_dir/nginx-plain.conf"
   install -m 600 "$state_dir/nginx-ssh-only.conf" "$install_dir/nginx-ssh-only.conf"
 fi
-install -m 644 "$state_dir/tlsmux.service" /etc/systemd/system/hexporn-v6-tlsmux.service
-install -m 644 "$state_dir/payloadgate.service" /etc/systemd/system/hexporn-v6-payloadgate.service
+install -m 644 "$state_dir/tlsmux.service" /etc/systemd/system/hometunnel-v6-tlsmux.service
+install -m 644 "$state_dir/payloadgate.service" /etc/systemd/system/hometunnel-v6-payloadgate.service
 
-cat > /etc/systemd/system/hexporn-v6-dropbear.service <<'EOF'
+cat > /etc/systemd/system/hometunnel-v6-dropbear.service <<'EOF'
 [Unit]
-Description=Hexporn v6 loopback Dropbear SSH
+Description=HomeTunnel v6 loopback Dropbear SSH
 After=network.target
 
 [Service]
@@ -63,14 +63,14 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 
-cat > /etc/systemd/system/hexporn-v6-sshws.service <<'EOF'
+cat > /etc/systemd/system/hometunnel-v6-sshws.service <<'EOF'
 [Unit]
-Description=Hexporn v6 loopback SSH WebSocket bridge
-After=hexporn-v6-dropbear.service
-Requires=hexporn-v6-dropbear.service
+Description=HomeTunnel v6 loopback SSH WebSocket bridge
+After=hometunnel-v6-dropbear.service
+Requires=hometunnel-v6-dropbear.service
 
 [Service]
-ExecStart=/usr/local/libexec/hexporn-v6-sshws -listen 127.0.0.1:3103 -ssh-target 127.0.0.1:143
+ExecStart=/usr/local/libexec/hometunnel-v6-sshws -listen 127.0.0.1:3103 -ssh-target 127.0.0.1:143
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true
@@ -83,25 +83,25 @@ EOF
 
 systemctl daemon-reload
 install -d -m 755 /etc/letsencrypt/renewal-hooks/deploy
-cat > /etc/letsencrypt/renewal-hooks/deploy/hexporn-v6-reload.sh <<'EOF'
+cat > /etc/letsencrypt/renewal-hooks/deploy/hometunnel-v6-reload.sh <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 # These listeners load certificate files at startup. try-restart is safe for
 # optional services that have not been installed on a particular server.
 for unit in \
-  hexporn-v6-tlsmux.service \
+  hometunnel-v6-tlsmux.service \
   hysteria1-server.service hysteria2-server.service zivpn.service \
-  hexporn-openvpn-stunnel.service; do
+  hometunnel-openvpn-stunnel.service; do
   systemctl try-restart "$unit" || true
 done
 EOF
-chmod 755 /etc/letsencrypt/renewal-hooks/deploy/hexporn-v6-reload.sh
+chmod 755 /etc/letsencrypt/renewal-hooks/deploy/hometunnel-v6-reload.sh
 cat > "$state_dir/STAGED.md" <<EOF
 # v6 services staged
 
 Validated and staged on $(date -u +%FT%TZ).
 
-Menu command: /usr/local/bin/hexporn-v6-menu
+Menu command: /usr/local/bin/hometunnel-v6-menu
 
 Nothing was enabled or restarted. Do not start HAProxy on this configuration
 until an explicit migration has released public TCP 443 from the legacy stack.

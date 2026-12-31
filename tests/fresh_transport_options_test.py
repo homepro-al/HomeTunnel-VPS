@@ -97,9 +97,9 @@ class FreshOptions(unittest.TestCase):
             with self.subTest(slip=slip, master=master, icmp=icmp):
                 result = self.apply(slip, master, icmp)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                for selected, script, unit in ((slip, 'offer-slipstream.sh', 'hexporn-slipstream'),
-                                                (master, 'masterdns-manage.sh', 'hexporn-masterdns'),
-                                                (icmp, 'icmp-manage.sh', 'hexporn-icmp')):
+                for selected, script, unit in ((slip, 'offer-slipstream.sh', 'hometunnel-slipstream'),
+                                                (master, 'masterdns-manage.sh', 'hometunnel-masterdns'),
+                                                (icmp, 'icmp-manage.sh', 'hometunnel-icmp')):
                     self.assertEqual('CALL ' + script in result.stdout, bool(selected))
                     self.assertEqual(unit in result.stdout.split('REQUIRED')[1], bool(selected))
                 self.assertNotIn('slowdns-install', result.stdout)
@@ -114,13 +114,13 @@ class FreshOptions(unittest.TestCase):
                 self.assertNotIn('CALL icmp-manage.sh', result.stdout)
 
     def test_fresh_installer_preserves_core_and_conditional_checks(self):
-        source = (ROOT / 'install-hexporn.sh').read_text(encoding='utf-8')
+        source = (ROOT / 'install-hometunnel.sh').read_text(encoding='utf-8')
         self.assertLess(source.index('fresh_transport_choices'), source.index("note 'Installing system dependencies'"))
         self.assertLess(source.index('bash "$script_dir/slowdns-install.sh"'), source.index('\nfresh_transport_apply'))
         required = source[source.index("required_units='"):source.index('for unit in $required_units')]
-        self.assertIn('hexporn-slowdns', required)
+        self.assertIn('hometunnel-slowdns', required)
         self.assertIn('$(fresh_transport_units)', required)
-        self.assertNotIn('hexporn-slipstream', required)
+        self.assertNotIn('hometunnel-slipstream', required)
         for option in ('V6_INSTALL_SLIPSTREAM', 'V6_INSTALL_MASTERDNS', 'V6_INSTALL_ICMP'):
             self.assertIn("printf '" + option + '=%q', source)
         self.assertIn('icmp_ip="$(icmp_setup_address "$state_dir")"', source)

@@ -64,7 +64,7 @@ upgrade these dependencies. Build uses exact git pins and Cargo.lock.
 cd /root/eng
 bash ./slipstream-build.sh
 bash ./slipstream-test.sh prepare \
-  --build /var/cache/hexporn-slipstream/7de506b222c83ae97a19a618e33fe26899af1bd5 \
+  --build /var/cache/hometunnel-slipstream/7de506b222c83ae97a19a618e33fe26899af1bd5 \
   --domain s-test.example.com
 bash ./slipstream-test.sh run
 ```

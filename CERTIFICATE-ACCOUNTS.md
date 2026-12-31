@@ -26,7 +26,7 @@ password access. On failure no bundle is issued; remove the new account through
 SSH Account Management before retrying. Do not reuse an existing password account
 with the low-level `bundle-create` command: it explicitly converts that account.
 
-The private JSON is saved to `/etc/hexporn-app-auth/bundle-customer1.json` (root
+The private JSON is saved to `/etc/hometunnel-app-auth/bundle-customer1.json` (root
 only, mode 0600 inside mode 0700 directory). Transfer it securely to Gen. Export
 prints the private credential deliberately; do not paste it in public logs.
 Renewal extends the OS account, re-signs its same key and updates this file.

@@ -46,7 +46,7 @@ active/enabled state. Failed activation automatically restores that setup.
 Manual rollback uses the exact directory printed by the helper:
 
 ```bash
-bash ./apply-bhttp-crisdev.sh --rollback /var/backups/hexporn-v6/bhttp-crisdev/BACKUP_DIRECTORY
+bash ./apply-bhttp-crisdev.sh --rollback /var/backups/hometunnel-v6/bhttp-crisdev/BACKUP_DIRECTORY
 ```
 
 These are migration backups, not the older HEX updater archive format. Native

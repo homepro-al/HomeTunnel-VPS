@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-def classify(store, auth=Path('/etc/hexporn-app-auth'), name=None):
+def classify(store, auth=Path('/etc/hometunnel-app-auth'), name=None):
     rows = json.loads(Path(store).read_text())
     devices_path = auth / 'devices.json'
     policy_path = auth / 'account-policy.json'

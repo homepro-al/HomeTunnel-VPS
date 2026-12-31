@@ -14,10 +14,10 @@ import time
 import uuid
 
 ROOT = Path(__file__).resolve().parent
-STATE = Path('/etc/hexporn-v6/icmp.json')
-UNIT = Path('/etc/systemd/system/hexporn-icmp.service')
-BINARY = Path('/usr/local/libexec/hexporn-icmp')
-BACKUPS = Path('/var/backups/hexporn-v6/icmp')
+STATE = Path('/etc/hometunnel-v6/icmp.json')
+UNIT = Path('/etc/systemd/system/hometunnel-icmp.service')
+BINARY = Path('/usr/local/libexec/hometunnel-icmp')
+BACKUPS = Path('/var/backups/hometunnel-v6/icmp')
 
 
 def atomic(path, body, mode):
@@ -117,10 +117,10 @@ def install(address):
         STATE.write_text(json.dumps(data, indent=2) + '\n')
         STATE.chmod(0o600)
         run('systemctl', 'daemon-reload')
-        run('systemctl', 'enable', '--now', 'hexporn-icmp.service')
+        run('systemctl', 'enable', '--now', 'hometunnel-icmp.service')
         audit()
     except BaseException:
-        subprocess.run(['systemctl', 'disable', '--now', 'hexporn-icmp.service'], capture_output=True)
+        subprocess.run(['systemctl', 'disable', '--now', 'hometunnel-icmp.service'], capture_output=True)
         for path in (STATE, UNIT, BINARY):
             if path.exists():
                 path.unlink()
@@ -131,8 +131,8 @@ def install(address):
 
 def audit():
     load()
-    run('systemctl', 'is-enabled', '--quiet', 'hexporn-icmp.service')
-    run('systemctl', 'is-active', '--quiet', 'hexporn-icmp.service')
+    run('systemctl', 'is-enabled', '--quiet', 'hometunnel-icmp.service')
+    run('systemctl', 'is-active', '--quiet', 'hometunnel-icmp.service')
     print('EIC1 service active and managed files verified; this does not prove ICMP reachability or SSH account login.')
 
 
@@ -149,7 +149,7 @@ def export():
 
 def remove():
     load()  # Refuse deleting unowned/modified files.
-    run('systemctl', 'disable', '--now', 'hexporn-icmp.service')
+    run('systemctl', 'disable', '--now', 'hometunnel-icmp.service')
     for path in (STATE, UNIT, BINARY):
         path.unlink()
     run('systemctl', 'daemon-reload')
@@ -174,10 +174,10 @@ def restore_update(backup, internal=False):
                 print('ICMP update already rolled back; no service changed.')
                 return
             raise ValueError('Backup does not match current update')
-    run('systemctl', 'stop', 'hexporn-icmp.service')
+    run('systemctl', 'stop', 'hometunnel-icmp.service')
     atomic(BINARY, (backup / 'server').read_bytes(), 0o755)
     atomic(STATE, (backup / 'state').read_bytes(), 0o600)
-    run('systemctl', 'start', 'hexporn-icmp.service')
+    run('systemctl', 'start', 'hometunnel-icmp.service')
     audit()
     print('Previous owned ICMP server restored; other protocols and accounts unchanged.')
 
@@ -202,12 +202,12 @@ def update():
     print('ICMP update backup: ' + str(backup), flush=True)
     print('Updating disconnects the current ICMP session only.', flush=True)
     try:
-        run('systemctl', 'stop', 'hexporn-icmp.service')
+        run('systemctl', 'stop', 'hometunnel-icmp.service')
         atomic(BINARY, body, 0o755)
         data['installed'][str(BINARY)] = digest
         data['updateBackup'] = str(backup)
         atomic(STATE, (json.dumps(data, indent=2) + '\n').encode(), 0o600)
-        run('systemctl', 'start', 'hexporn-icmp.service')
+        run('systemctl', 'start', 'hometunnel-icmp.service')
         audit()
     except BaseException:
         restore_update(backup, internal=True)
@@ -227,7 +227,7 @@ def main():
         raise ValueError('Run as root on Linux')
     os.umask(0o077)
     import fcntl
-    with open('/run/lock/hexporn-icmp.lock', 'w') as lock:
+    with open('/run/lock/hometunnel-icmp.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.action == 'install':
             install(args.listen)

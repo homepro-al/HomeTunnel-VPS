@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 
 [[ "${EUID}" -eq 0 ]] || { echo "Run as root." >&2; exit 1; }
 [[ -s "$state_dir/STAGED.md" ]] || { echo "v6 has not been staged." >&2; exit 1; }

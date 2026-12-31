@@ -13,20 +13,20 @@ BASH = r"C:/Program Files/Git/bin/bash.exe" if os.name == "nt" else shutil.which
 class LegacyUdpRetirementTest(unittest.TestCase):
     def test_response_size_remains_opt_in(self):
         install = (ROOT / "slowdns-install.sh").read_text(encoding="utf-8")
-        self.assertIn('Environment=HEXPORN_SLOWDNS_MTU=1232', install)
+        self.assertIn('Environment=HOMETUNNEL_SLOWDNS_MTU=1232', install)
         self.assertIn('EnvironmentFile=-$state_dir/slowdns.env', install)
-        self.assertIn(r'-mtu \${HEXPORN_SLOWDNS_MTU}', install)
+        self.assertIn(r'-mtu \${HOMETUNNEL_SLOWDNS_MTU}', install)
         updater = (ROOT / "apply-slowdns-mtu.sh").read_text(encoding="utf-8")
         python = re.search("<<'PY'\n(.*?)\nPY", updater, re.S).group(1)
         compile(python, 'mtu-updater', 'exec')
         # Exercise actual unit transformation for old and already-configured units.
-        for command in ('-udp', '-mtu 900 -udp', '-mtu ${HEXPORN_SLOWDNS_MTU} -udp'):
+        for command in ('-udp', '-mtu 900 -udp', '-mtu ${HOMETUNNEL_SLOWDNS_MTU} -udp'):
             with tempfile.TemporaryDirectory() as directory:
                 unit = Path(directory) / 'unit.service'
                 unit.write_text('[Service]\nExecStart=/etc/slowdns/sldns-server ' + command + ' 1.2.3.4:53 -privkey-file /etc/slowdns/server.key ns.example.com 127.0.0.1:22\n', encoding='utf-8')
-                code = python.replace("Path('/etc/systemd/system/hexporn-slowdns.service')", 'Path(' + repr(str(unit)) + ')')
+                code = python.replace("Path('/etc/systemd/system/hometunnel-slowdns.service')", 'Path(' + repr(str(unit)) + ')')
                 previous = os.environ.get('V6_STATE_DIR')
-                os.environ['V6_STATE_DIR'] = '/etc/hexporn-v6'
+                os.environ['V6_STATE_DIR'] = '/etc/hometunnel-v6'
                 try:
                     exec(compile(code,'mtu-updater','exec'), {})
                 finally:

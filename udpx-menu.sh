@@ -2,7 +2,7 @@
 set -uo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 if [[ -t 1 && "${TERM:-dumb}" != dumb ]]; then
   C=$'\033[1;36m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[1;31m'; W=$'\033[1;37m'; B=$'\033[1m'; N=$'\033[0m'
 else C= G= Y= R= W= B= N=; fi
@@ -10,7 +10,7 @@ else C= G= Y= R= W= B= N=; fi
 line() { printf '%b══════════════════════════════════════════════════════════════════════%b\n' "$C" "$N"; }
 pause() { echo; read -r -p 'Presiona Enter para continuar... ' _; }
 status() {
-  if [[ -s "$state_dir/udpx.json" ]] && systemctl is-active --quiet hexporn-udpx.service 2>/dev/null; then
+  if [[ -s "$state_dir/udpx.json" ]] && systemctl is-active --quiet hometunnel-udpx.service 2>/dev/null; then
     printf '%bINSTALADO Y ACTIVO%b' "$G" "$N"
   elif [[ -s "$state_dir/udpx.json" ]]; then printf '%bINSTALADO, INACTIVO%b' "$Y" "$N"
   else printf '%bNO INSTALADO%b' "$R" "$N"; fi

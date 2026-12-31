@@ -12,14 +12,14 @@ import socket
 import ssl
 import subprocess
 
-ROOT = Path('/usr/local/lib/hexporn-v6')
-STATE = Path('/etc/hexporn-panel')
+ROOT = Path('/usr/local/lib/hometunnel-v6')
+STATE = Path('/etc/hometunnel-panel')
 HERE = Path(__file__).resolve().parent
-ROUTES = Path('/etc/hexporn-v6/routes.json')
+ROUTES = Path('/etc/hometunnel-v6/routes.json')
 CERTIFICATES = Path('/etc/letsencrypt/live')
 UNITS = Path('/etc/systemd/system')
 HOOKS = Path('/etc/letsencrypt/renewal-hooks/deploy')
-DATA = Path('/var/lib/hexporn-panel')
+DATA = Path('/var/lib/hometunnel-panel')
 CF_CREDENTIALS = Path('/etc/letsencrypt/cloudflare.ini')
 
 
@@ -29,11 +29,11 @@ Description=ENG restricted panel account helper
 After=network.target
 [Service]
 Type=simple
-RuntimeDirectory=hexporn-panel
+RuntimeDirectory=hometunnel-panel
 RuntimeDirectoryMode=0750
-Group=hexporn-panel
+Group=hometunnel-panel
 UMask=0077
-ExecStart=/usr/bin/python3 /usr/local/lib/hexporn-v6/panel-helper.py
+ExecStart=/usr/bin/python3 /usr/local/lib/hometunnel-v6/panel-helper.py
 Restart=on-failure
 RestartSec=3
 PrivateTmp=true
@@ -43,14 +43,14 @@ WantedBy=multi-user.target
 '''
     web = '''[Unit]
 Description=ENG optional HTTPS administration panel
-Requires=hexporn-panel-helper.service
-After=network.target hexporn-panel-helper.service
+Requires=hometunnel-panel-helper.service
+After=network.target hometunnel-panel-helper.service
 [Service]
 Type=simple
-User=hexporn-panel
-Group=hexporn-panel
+User=hometunnel-panel
+Group=hometunnel-panel
 UMask=0077
-ExecStart=/usr/bin/python3 /usr/local/lib/hexporn-v6/panel-server.py
+ExecStart=/usr/bin/python3 /usr/local/lib/hometunnel-v6/panel-server.py
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
@@ -159,11 +159,11 @@ def main():
             raise SystemExit('Authenticator code did not match; no panel configuration changed')
         old['totpSecret'] = secret
     try:
-        account = pwd.getpwnam('hexporn-panel')
+        account = pwd.getpwnam('hometunnel-panel')
         if account.pw_uid == 0 or account.pw_shell not in ('/usr/sbin/nologin', '/sbin/nologin', '/bin/false'):
-            raise SystemExit('hexporn-panel must be a dedicated non-login service user')
+            raise SystemExit('hometunnel-panel must be a dedicated non-login service user')
     except KeyError:
-        call('useradd', '--system', '--user-group', '--no-create-home', '--shell', '/usr/sbin/nologin', 'hexporn-panel')
+        call('useradd', '--system', '--user-group', '--no-create-home', '--shell', '/usr/sbin/nologin', 'hometunnel-panel')
     ROOT.mkdir(parents=True, exist_ok=True)
     # Runtime remains root-owned; the web user cannot change executable helpers.
     for source in HERE.iterdir():
@@ -175,16 +175,16 @@ def main():
             os.chown(target, 0, 0)
     STATE.mkdir(mode=0o750, parents=True, exist_ok=True)
     import grp
-    gid = grp.getgrnam('hexporn-panel').gr_gid
+    gid = grp.getgrnam('hometunnel-panel').gr_gid
     if central:
         DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chown(DATA, pwd.getpwnam('hexporn-panel').pw_uid, gid)
+        os.chown(DATA, pwd.getpwnam('hometunnel-panel').pw_uid, gid)
         DATA.chmod(0o700)
     os.chown(STATE, 0, gid)
     STATE.chmod(0o750)
     old.update(domain=domain, bind=bind, port=port, origin=f'https://{domain}:{port}',
-               cert='/run/credentials/hexporn-panel.service/tls.crt',
-               key='/run/credentials/hexporn-panel.service/tls.key')
+               cert='/run/credentials/hometunnel-panel.service/tls.crt',
+               key='/run/credentials/hometunnel-panel.service/tls.key')
     if central:
         label = args.local_name or old.get('localName') or json.loads(ROUTES.read_text())['primaryDomain']
         if not re.fullmatch(r'[\w .()-]{1,48}', label, re.UNICODE):
@@ -196,16 +196,16 @@ def main():
     web = web.replace('[Service]\n', f'[Service]\nLoadCredential=tls.crt:{cert}\nLoadCredential=tls.key:{key}\n')
     if central:
         web = web.replace('[Service]\n', f'[Service]\nReadWritePaths={DATA}\n')
-    write(UNITS / 'hexporn-panel-helper.service', helper)
-    write(UNITS / 'hexporn-panel.service', web)
+    write(UNITS / 'hometunnel-panel-helper.service', helper)
+    write(UNITS / 'hometunnel-panel.service', web)
     # Certificate renewal refreshes systemd credentials without touching VPNs.
     hooks = HOOKS
     hooks.mkdir(parents=True, exist_ok=True)
-    write(hooks / 'eng-panel', '#!/bin/sh\nif systemctl is-active --quiet hexporn-panel.service; then systemctl restart hexporn-panel.service; fi\n', 0o755)
+    write(hooks / 'eng-panel', '#!/bin/sh\nif systemctl is-active --quiet hometunnel-panel.service; then systemctl restart hometunnel-panel.service; fi\n', 0o755)
     call('systemctl', 'daemon-reload')
-    call('systemctl', 'enable', 'hexporn-panel-helper.service', 'hexporn-panel.service')
-    call('systemctl', 'restart', 'hexporn-panel-helper.service', 'hexporn-panel.service')
-    call('systemctl', 'is-active', '--quiet', 'hexporn-panel-helper.service', 'hexporn-panel.service')
+    call('systemctl', 'enable', 'hometunnel-panel-helper.service', 'hometunnel-panel.service')
+    call('systemctl', 'restart', 'hometunnel-panel-helper.service', 'hometunnel-panel.service')
+    call('systemctl', 'is-active', '--quiet', 'hometunnel-panel-helper.service', 'hometunnel-panel.service')
     print(f'ENG panel: https://{domain}:{port}')
     if central:
         print('Central management enabled. Sign in with your administrator password and authenticator code.')

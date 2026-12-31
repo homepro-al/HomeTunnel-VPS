@@ -3,7 +3,7 @@
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
-ns=hexporn-socksip
+ns=hometunnel-socksip
 iface="${V6_PUBLIC_INTERFACE:-$(ip -4 route show default | awk '/default/ {print $5; exit}')}"
 [[ "$iface" =~ ^[A-Za-z0-9_.:-]+$ ]] || { echo 'invalid public interface' >&2; exit 1; }
 command -v nft >/dev/null || { echo 'install nftables' >&2; exit 1; }
@@ -28,9 +28,9 @@ case "${1:-}" in
   install -d -m 755 "/etc/netns/$ns"
   printf 'nameserver 1.1.1.1\nnameserver 1.0.0.1\n' > "/etc/netns/$ns/resolv.conf"
   {
-    if nft list table ip hexporn_socksip >/dev/null 2>&1; then echo 'delete table ip hexporn_socksip'; fi
+    if nft list table ip hometunnel_socksip >/dev/null 2>&1; then echo 'delete table ip hometunnel_socksip'; fi
     cat <<EOF
- table ip hexporn_socksip {
+ table ip hometunnel_socksip {
   chain forward {
    type filter hook forward priority filter; policy accept;
    iifname "$iface" oifname "siphost0" udp dport 1195-3999 accept
@@ -46,7 +46,7 @@ EOF
   } | nft -f -
   ;;
  remove)
-  if nft list table ip hexporn_socksip >/dev/null 2>&1; then nft delete table ip hexporn_socksip; fi
+  if nft list table ip hometunnel_socksip >/dev/null 2>&1; then nft delete table ip hometunnel_socksip; fi
   ip netns delete "$ns" 2>/dev/null || true
   ip link delete siphost0 2>/dev/null || true
   ;;

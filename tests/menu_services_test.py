@@ -286,19 +286,19 @@ set -- account1
             self.assertEqual(result.stdout, expected, result.stderr)
 
     def enable_script(self):
-        source = (ROOT / "enable-hexporn-services.sh").read_text(encoding="utf-8")
+        source = (ROOT / "enable-hometunnel-services.sh").read_text(encoding="utf-8")
         return "set -euo pipefail\n" + source[source.index("units='"):]
 
     def test_enabler_checks_every_fresh_install_required_unit(self):
-        fresh = (ROOT / "install-hexporn.sh").read_text(encoding="utf-8")
+        fresh = (ROOT / "install-hometunnel.sh").read_text(encoding="utf-8")
         required = re.search(r"required_units='([^']+)'", fresh).group(1).split()
         enabled = re.search(r"units='([^']+)'", self.enable_script()).group(1).split()
         self.assertFalse(set(required) - set(enabled))
-        for optional in ("hexporn-hcr", "hexporn-hcr-tls", "hexporn-bhttp", "hexporn-bhttp-alt.socket"):
+        for optional in ("hometunnel-hcr", "hometunnel-hcr-tls", "hometunnel-bhttp", "hometunnel-bhttp-alt.socket"):
             self.assertIn(optional, enabled)
         # The proxy service is socket-activated, and cleanup is timer-activated.
-        self.assertNotIn("hexporn-bhttp-alt.service", enabled)
-        self.assertNotIn("hexporn-account-cleanup.service", enabled)
+        self.assertNotIn("hometunnel-bhttp-alt.service", enabled)
+        self.assertNotIn("hometunnel-account-cleanup.service", enabled)
 
     def test_start_or_boot_enable_failure_is_not_reported_as_success(self):
         for fail_command in ("enable", "is-enabled", "is-active"):
@@ -311,12 +311,12 @@ set -- account1
     def test_menu_refresh_does_not_enable_operator_stopped_service(self):
         setup=('root=$(mktemp -d); trap \'rm -rf "$root"\' EXIT; '
                +'export V6_STATE_DIR="$root"; mkdir -p "$root/stopped-services"; '
-               +'touch "$root/stopped-services/hexporn-slipstream.service"; '
+               +'touch "$root/stopped-services/hometunnel-slipstream.service"; '
                +'systemctl() { printf "SYSTEMCTL %s\\n" "$*"; };\n')
         result=self.run_shell(setup+self.enable_script())
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('Kept operator-stopped: hexporn-slipstream',result.stdout)
-        self.assertNotIn('SYSTEMCTL enable --now hexporn-slipstream',result.stdout)
+        self.assertIn('Kept operator-stopped: hometunnel-slipstream',result.stdout)
+        self.assertNotIn('SYSTEMCTL enable --now hometunnel-slipstream',result.stdout)
 
     def test_enabler_success(self):
         result = self.run_shell('systemctl() { return 0; };\n' + self.enable_script())

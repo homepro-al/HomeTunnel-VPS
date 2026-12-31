@@ -32,13 +32,13 @@ while IFS= read -r directory; do
 done < <(go list -m -f '{{if not .Main}}{{.Dir}}{{end}}' all)
 cd "$script_dir/dnsdispatch"
 go test ./...
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$out/hexporn-dns-dispatch" .
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$out/hometunnel-dns-dispatch" .
 printf 'MasterDnsVPN MIT %s\n%s\nCGO_ENABLED=0 GOOS=linux GOARCH=amd64; production upstream unchanged\nDispatcher source: ENG dnsdispatch\n' "$pin" "$(go version)" > "$out/BUILD.txt"
 python3 - "$out" "$pin" <<'PY'
 import hashlib,json,sys,zipfile
 from pathlib import Path
 folder=Path(sys.argv[1])
-files=['masterdns-server','masterdns-client','hexporn-dns-dispatch','LICENSE.txt','THIRD_PARTY_NOTICES.txt','BUILD.txt']
+files=['masterdns-server','masterdns-client','hometunnel-dns-dispatch','LICENSE.txt','THIRD_PARTY_NOTICES.txt','BUILD.txt']
 archive=folder/'linux-amd64.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for name in files:z.write(folder/name,name)

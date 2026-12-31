@@ -16,13 +16,13 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-CACHE = Path('/var/cache/hexporn-slipstream')
-CANDIDATE = Path('/var/lib/hexporn-slipstream-test')
-STATE = Path('/etc/hexporn-v6/dns-dispatch-state.json')
+CACHE = Path('/var/cache/hometunnel-slipstream')
+CANDIDATE = Path('/var/lib/hometunnel-slipstream-test')
+STATE = Path('/etc/hometunnel-v6/dns-dispatch-state.json')
 EXPECTED = {'slipstream/slipstream-server', 'slipstream/slipstream-client', 'slipstream/build.json',
             'slipstream/LICENSE', 'slipstream/THIRD_PARTY_NOTICES.txt', 'slipstream/source-build.patch',
             'dispatcher/frimps-dns-dispatch', 'START-HERE.txt', 'SHA256SUMS'}
-ARCHIVE_RENAMES = {'dispatcher/frimps-dns-dispatch': 'dispatcher/hexporn-dns-dispatch'}
+ARCHIVE_RENAMES = {'dispatcher/frimps-dns-dispatch': 'dispatcher/hometunnel-dns-dispatch'}
 
 
 def module(name):
@@ -101,7 +101,7 @@ def verified_bundle():
                     path = temporary / ARCHIVE_RENAMES.get(name, name)
                     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
                     path.write_bytes(bundle.read(name))
-                    path.chmod(0o700 if path.name.endswith(('slipstream-server', 'slipstream-client', 'hexporn-dns-dispatch')) else 0o600)
+                    path.chmod(0o700 if path.name.endswith(('slipstream-server', 'slipstream-client', 'hometunnel-dns-dispatch')) else 0o600)
                 temporary.replace(cache)
             finally:
                 if temporary.exists():
@@ -130,7 +130,7 @@ def install(args):
     else:
         native.prepare(argparse.Namespace(build=str(cache / 'slipstream'), domain=domain,
             listen='127.0.0.1:5300', directory=str(CANDIDATE)))
-    dispatcher = cache / 'dispatcher/hexporn-dns-dispatch'
+    dispatcher = cache / 'dispatcher/hometunnel-dns-dispatch'
     subprocess.run([sys.executable, str(ROOT / 'dns-dispatch.py'), 'apply',
                     '--candidate', str(CANDIDATE), '--dispatcher', str(dispatcher),
                     '--dispatcher-sha256', sha(dispatcher)], check=True)
@@ -154,7 +154,7 @@ def main():
         if sys.platform != 'linux' or platform.machine() not in ('x86_64', 'amd64') or os.geteuid() != 0:
             raise ValueError('Optional prebuilt setup requires root on Linux amd64.')
         import fcntl
-        with open('/run/lock/hexporn-slipstream-install.lock', 'w') as lock:
+        with open('/run/lock/hometunnel-slipstream-install.lock', 'w') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             install(args)
         return 0

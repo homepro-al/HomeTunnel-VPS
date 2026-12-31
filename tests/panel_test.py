@@ -95,15 +95,15 @@ class BridgeTests(unittest.TestCase):
         with patch.object(bridge, 'run', return_value='active') as run:
             self.assertEqual('active', bridge.dispatch({'action': 'status'}))
             args = run.call_args[0][0]
-            self.assertIn('hexporn-slowdns', args)
+            self.assertIn('hometunnel-slowdns', args)
             self.assertNotIn('restart', args)
 
     def test_units_separate_privileges_and_leave_gateways_alone(self):
         helper, webunit = installer.units()
-        self.assertIn('User=hexporn-panel', webunit)
+        self.assertIn('User=hometunnel-panel', webunit)
         self.assertIn('ProtectSystem=strict', webunit)
         self.assertIn('CapabilityBoundingSet=\n', webunit)
-        self.assertNotIn('User=hexporn-panel', helper)
+        self.assertNotIn('User=hometunnel-panel', helper)
         self.assertIn('RuntimeDirectoryMode=0750', helper)
         source = (ROOT / 'panel-install.py').read_text()
         self.assertNotIn("call('systemctl', 'restart', 'nginx'", source)
@@ -169,8 +169,8 @@ class InstallTests(unittest.TestCase):
             self.assertEqual('https://vpn.example.com:8445', config['origin'])
             self.assertEqual('0.0.0.0', config['bind'])
             self.assertTrue((installer.ROOT / 'panel.html').is_file())
-            self.assertIn('LoadCredential=tls.key:', (installer.UNITS / 'hexporn-panel.service').read_text())
-            self.assertIn(f'LoadCredential=tls.crt:{self_signed}/fullchain.pem', (installer.UNITS / 'hexporn-panel.service').read_text())
+            self.assertIn('LoadCredential=tls.key:', (installer.UNITS / 'hometunnel-panel.service').read_text())
+            self.assertIn(f'LoadCredential=tls.crt:{self_signed}/fullchain.pem', (installer.UNITS / 'hometunnel-panel.service').read_text())
             self.assertTrue((installer.HOOKS / 'eng-panel').is_file())
             acme = installer.CERTIFICATES / 'vpn.example.com'
             acme.mkdir()
@@ -179,11 +179,11 @@ class InstallTests(unittest.TestCase):
             with patch('builtins.input', side_effect=AssertionError('upgrade must not prompt')), patch.object(installer.getpass, 'getpass', side_effect=AssertionError('upgrade must keep password')):
                 installer.main()
             self.assertEqual(config, json.loads((installer.STATE / 'web.json').read_text()))
-            self.assertIn(f'LoadCredential=tls.crt:{acme}/fullchain.pem', (installer.UNITS / 'hexporn-panel.service').read_text())
+            self.assertIn(f'LoadCredential=tls.crt:{acme}/fullchain.pem', (installer.UNITS / 'hometunnel-panel.service').read_text())
             self.assertEqual(before, routes.read_bytes())
             for call in calls.call_args_list:
                 if 'restart' in call.args:
-                    self.assertEqual(('systemctl','restart','hexporn-panel-helper.service','hexporn-panel.service'), call.args)
+                    self.assertEqual(('systemctl','restart','hometunnel-panel-helper.service','hometunnel-panel.service'), call.args)
             with patch('sys.argv', ['panel-install.py','--reset-password']), patch('builtins.input', return_value='newadmin'), patch.object(installer.getpass, 'getpass', return_value='ab'):
                 with self.assertRaisesRegex(SystemExit, '3-256'):
                     installer.main()
@@ -219,7 +219,7 @@ class InstallTests(unittest.TestCase):
             self.assertEqual('https://panel.example.com:8445', central['origin'])
             self.assertEqual('France', central['localName'])
             self.assertEqual(before, routes.read_bytes())
-            self.assertIn('ReadWritePaths='+str(data), (installer.UNITS/'hexporn-panel.service').read_text())
+            self.assertIn('ReadWritePaths='+str(data), (installer.UNITS/'hometunnel-panel.service').read_text())
             cert_calls = [call.args for call in calls.call_args_list if call.args[0]=='certbot']
             self.assertEqual(1,len(cert_calls))
             self.assertIn(str(credentials),cert_calls[0])

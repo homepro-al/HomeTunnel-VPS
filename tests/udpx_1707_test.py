@@ -46,7 +46,7 @@ class Migration(unittest.TestCase):
             self.calls.append(tuple(map(str,args)))
             if self.fail and args[:2]==('systemctl','start'):
                 self.fail=False;raise subprocess.CalledProcessError(1,args)
-            out='table ip hexporn_v6_udp { }\n' if args[:3]==('nft','list','table') else ''
+            out='table ip hometunnel_v6_udp { }\n' if args[:3]==('nft','list','table') else ''
             if args[:2]==('systemctl','show'):out='123\n'
             if args[:2]==('ss','-Hlunp'):
                 port=args[2].split(':')[-1]
@@ -72,7 +72,7 @@ class Migration(unittest.TestCase):
         self.assertTrue(all(p.read_bytes()==body for p,body in self.before.items()))
         self.assertEqual(m.m.KEY.read_bytes(),key)
         self.assertFalse(m.MARKER.exists())
-        self.assertFalse(any('hexporn-openvpn-udp.service' in c for c in self.calls))
+        self.assertFalse(any('hometunnel-openvpn-udp.service' in c for c in self.calls))
         self.calls.clear();m.rollback(data['migration1707Backup'])
         self.assertFalse(any(c[:2]==('systemctl','stop') for c in self.calls))
 

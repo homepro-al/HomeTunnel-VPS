@@ -9,8 +9,8 @@ import re
 import subprocess
 import sys
 
-CONFIG = Path('/etc/hexporn-v6/slowdns-network.json')
-TABLE = 'hexporn_slowdns_notrack'
+CONFIG = Path('/etc/hometunnel-v6/slowdns-network.json')
+TABLE = 'hometunnel_slowdns_notrack'
 
 
 def command(*args):
@@ -25,7 +25,7 @@ def assigned():
 
 
 def endpoint():
-    text = command('systemctl', 'show', 'hexporn-slowdns.service', '-p', 'ExecStart', '--value')
+    text = command('systemctl', 'show', 'hometunnel-slowdns.service', '-p', 'ExecStart', '--value')
     match = re.search(r'(?:^|\s)-udp\s+(\S+)', text)
     if not match:
         raise ValueError('Cannot determine the running SlowDNS endpoint')
@@ -59,7 +59,7 @@ def covers(local, flags, ip):
 
 
 def inspect(address, preflight=False):
-    dispatch = Path('/etc/hexporn-v6/dns-dispatch-state.json')
+    dispatch = Path('/etc/hometunnel-v6/dns-dispatch-state.json')
     if dispatch.exists():
         if preflight or address != '127.0.0.1:15353':
             raise ValueError('Managed DNS dispatcher is enabled; use dns-dispatch.sh audit or rollback first.')
@@ -76,7 +76,7 @@ def inspect(address, preflight=False):
     if address == ':53' and not {4, 6} <= {ip.version for ip, _ in targets}:
         raise ValueError('Dual-stack mode requires assigned global IPv4 and IPv6 addresses')
     try:
-        pid = command('systemctl', 'show', 'hexporn-slowdns.service', '-p', 'MainPID', '--value').strip()
+        pid = command('systemctl', 'show', 'hometunnel-slowdns.service', '-p', 'MainPID', '--value').strip()
     except subprocess.CalledProcessError:
         if not preflight:
             raise

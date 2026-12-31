@@ -21,7 +21,7 @@ Do not describe this feature as app-only enforcement in the app/generator.
 ## Credential model
 
 - One per-VPS Ed25519 CA, generated on first enrollment and stored in
-  `/etc/hexporn-app-auth/ca` (root-only). Never include this private signing
+  `/etc/hometunnel-app-auth/ca` (root-only). Never include this private signing
   key in APKs, generators, config exports or public repositories.
 - Each device creates its own Ed25519 or ECDSA P-256 key pair. Only its
   single-line OpenSSH **public key** is sent to the operator. ENG does not
@@ -32,7 +32,7 @@ Do not describe this feature as app-only enforcement in the app/generator.
 - The account's `.ssh/authorized_keys` gets one principal-scoped CA entry.
   Existing entries are preserved. No global CA trust or root certificate
   access is introduced. Certificate-only accounts instead use a root-owned
-  per-account allowlist under `/etc/ssh/hexporn-app-keys/`. Symlinks, unsafe ownership/write permissions and
+  per-account allowlist under `/etc/ssh/hometunnel-app-keys/`. Symlinks, unsafe ownership/write permissions and
   hard-linked authorized_keys files are rejected before writing.
   The home must belong to the managed account; root-owned/custom homes need
   review rather than automatic permission changes.
@@ -135,7 +135,7 @@ Converting a shared account would prevent that account's other SSH password
 clients from logging in, so use a separate app account.
 
 The operation saves a private snapshot under
-`/var/backups/hexporn-v6/app-ssh-policy/`, validates syntax/effective policy,
+`/var/backups/hometunnel-v6/app-ssh-policy/`, validates syntax/effective policy,
 and sends HUP to the SSH masters. Existing authenticated sessions stay open.
 Failure restores the prior configuration and trust files, then attempts to
 reload them; inspect any explicit recovery error from an existing admin session.

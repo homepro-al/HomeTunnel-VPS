@@ -15,16 +15,16 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent
-BACKUPS = Path('/var/backups/hexporn-v6/epro')
+BACKUPS = Path('/var/backups/hometunnel-v6/epro')
 UNIT_DIR = Path('/etc/systemd/system')
 HASHES = {'hcr': 'd752aba7081672cc54ec97e4e21d5fe21ec33a2f4872c753e2638aec5beee124'}
 # SlowDNS destinations are retained only to restore pre-DNSTT backups.
-BINARIES = {'hcr': ['/opt/hexporn-hcr/hcr-server', '/opt/hexporn-hcr-tls/hcr-server'],
+BINARIES = {'hcr': ['/opt/hometunnel-hcr/hcr-server', '/opt/hometunnel-hcr-tls/hcr-server'],
             'slowdns': ['/etc/slowdns/sldns-server']}
-UNITS = {'hcr': ['hexporn-hcr.service', 'hexporn-hcr-tls.service'],
-         'slowdns': ['hexporn-slowdns.service']}
-NETWORK_FILES = ['/etc/hexporn-v6/slowdns-network.json',
-                 '/etc/systemd/system/hexporn-slowdns.service.d/70-hexporn-slowdns-network.conf']
+UNITS = {'hcr': ['hometunnel-hcr.service', 'hometunnel-hcr-tls.service'],
+         'slowdns': ['hometunnel-slowdns.service']}
+NETWORK_FILES = ['/etc/hometunnel-v6/slowdns-network.json',
+                 '/etc/systemd/system/hometunnel-slowdns.service.d/70-hometunnel-slowdns-network.conf']
 
 
 def run(*args, **kwargs):
@@ -129,7 +129,7 @@ def verify_unit(unit):
     if not pid.isdigit() or int(pid) == 0 or not re.search(r'pid=' + pid + r'[,)]', sockets):
         raise ValueError(unit + ' does not own its listener')
     if values['--transport'] == 'tls':
-        state = Path(os.environ.get('V6_STATE_DIR', '/etc/hexporn-v6'))
+        state = Path(os.environ.get('V6_STATE_DIR', '/etc/hometunnel-v6'))
         domain = json.loads((state / 'routes.json').read_text())['primaryDomain']
         run('openssl', 's_client', '-connect', f'127.0.0.1:{port}', '-servername', domain,
             '-verify_hostname', domain, '-verify_return_error', '-CApath', '/etc/ssl/certs', '-brief',
@@ -161,7 +161,7 @@ def upgrade(kind):
         paths.extend([path, Path(binary)])
     if not units:
         raise ValueError('Install the existing ENG service first')
-    with tempfile.TemporaryDirectory(prefix='hexporn-epro-') as directory:
+    with tempfile.TemporaryDirectory(prefix='hometunnel-epro-') as directory:
         executable = Path(directory) / candidate.name
         shutil.copyfile(candidate, executable)
         executable.chmod(0o700)
@@ -213,7 +213,7 @@ def main():
         parser.error('Run as root on Linux amd64')
     import fcntl
     lockdir = Path('/run/lock')
-    with (lockdir / 'hexporn-epro.lock').open('w') as lock:
+    with (lockdir / 'hometunnel-epro.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         os.umask(0o077)
         if args.rollback:

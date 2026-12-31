@@ -9,26 +9,26 @@ from pathlib import Path
 import shutil
 
 HERE = Path(__file__).resolve().parent
-ROOT = Path('/usr/local/lib/hexporn-v6')
-STATE = Path('/etc/hexporn-panel-agent')
+ROOT = Path('/usr/local/lib/hometunnel-v6')
+STATE = Path('/etc/hometunnel-panel-agent')
 UNITS = Path('/etc/systemd/system')
-ROUTES = Path('/etc/hexporn-v6/routes.json')
+ROUTES = Path('/etc/hometunnel-v6/routes.json')
 
 
 def unit():
     return '''[Unit]
 Description=ENG outbound central-management agent
-Requires=hexporn-panel-helper.service
-After=network-online.target hexporn-panel-helper.service
+Requires=hometunnel-panel-helper.service
+After=network-online.target hometunnel-panel-helper.service
 Wants=network-online.target
 [Service]
 Type=simple
-User=hexporn-panel
-Group=hexporn-panel
+User=hometunnel-panel
+Group=hometunnel-panel
 UMask=0077
-StateDirectory=hexporn-agent
+StateDirectory=hometunnel-agent
 StateDirectoryMode=0700
-ExecStart=/usr/bin/python3 /usr/local/lib/hexporn-v6/panel_agent.py
+ExecStart=/usr/bin/python3 /usr/local/lib/hometunnel-v6/panel_agent.py
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -67,11 +67,11 @@ def main():
     install = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(install)
     try:
-        account = pwd.getpwnam('hexporn-panel')
+        account = pwd.getpwnam('hometunnel-panel')
         if account.pw_uid == 0 or account.pw_shell not in ('/usr/sbin/nologin', '/sbin/nologin', '/bin/false'):
-            raise SystemExit('hexporn-panel must be a dedicated non-login service user')
+            raise SystemExit('hometunnel-panel must be a dedicated non-login service user')
     except KeyError:
-        install.call('useradd', '--system', '--user-group', '--no-create-home', '--shell', '/usr/sbin/nologin', 'hexporn-panel')
+        install.call('useradd', '--system', '--user-group', '--no-create-home', '--shell', '/usr/sbin/nologin', 'hometunnel-panel')
     config = old
     if not old or args.re_pair:
         code = getpass.getpass('Single-use pairing code from the central panel: ').strip()
@@ -80,7 +80,7 @@ def main():
         if not re.fullmatch(r'[a-f0-9]{32}', str(result.get('nodeId', ''))) or not re.fullmatch(r'[A-Za-z0-9_-]{43}', str(result.get('token', ''))):
             raise SystemExit('Invalid pairing response')
         config = {'central': url, 'nodeId': result['nodeId'], 'token': result['token'], 'label': result['label']}
-    gid = grp.getgrnam('hexporn-panel').gr_gid
+    gid = grp.getgrnam('hometunnel-panel').gr_gid
     ROOT.mkdir(parents=True, exist_ok=True)
     for source in HERE.iterdir():
         if source.suffix in ('.sh', '.py'):
@@ -94,12 +94,12 @@ def main():
     os.chown(STATE, 0, gid)
     install.write(STATE / 'config.json', json.dumps(config, indent=2) + '\n', 0o640)
     os.chown(STATE / 'config.json', 0, gid)
-    install.write(UNITS / 'hexporn-panel-helper.service', install.units()[0])
-    install.write(UNITS / 'hexporn-panel-agent.service', unit())
+    install.write(UNITS / 'hometunnel-panel-helper.service', install.units()[0])
+    install.write(UNITS / 'hometunnel-panel-agent.service', unit())
     install.call('systemctl', 'daemon-reload')
-    install.call('systemctl', 'enable', 'hexporn-panel-helper.service', 'hexporn-panel-agent.service')
-    install.call('systemctl', 'restart', 'hexporn-panel-helper.service', 'hexporn-panel-agent.service')
-    install.call('systemctl', 'is-active', '--quiet', 'hexporn-panel-helper.service', 'hexporn-panel-agent.service')
+    install.call('systemctl', 'enable', 'hometunnel-panel-helper.service', 'hometunnel-panel-agent.service')
+    install.call('systemctl', 'restart', 'hometunnel-panel-helper.service', 'hometunnel-panel-agent.service')
+    install.call('systemctl', 'is-active', '--quiet', 'hometunnel-panel-helper.service', 'hometunnel-panel-agent.service')
     print('Paired server:', config['label'])
     print('Agent connects outward to:', url)
     print('No public management port was opened. VPN services and accounts were not changed.')

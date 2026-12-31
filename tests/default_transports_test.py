@@ -30,11 +30,11 @@ class DefaultTransportActivation(unittest.TestCase):
         self.assertNotIn('CALL bhttp-install.sh',result.stdout)
         self.assertLess(result.stdout.index('CALL udpx-manage.sh install'),result.stdout.index('CALL udpx-1707.sh activate'))
         self.assertIn('CALL offer-slipstream.sh example.com ns.example.com slip.example.com',result.stdout)
-        for unit in ['hexporn-bhttp2','hexporn-bhttp-mux','hexporn-slipstream','hexporn-dns-dispatch','hexporn-udpx']:
+        for unit in ['hometunnel-bhttp2','hometunnel-bhttp-mux','hometunnel-slipstream','hometunnel-dns-dispatch','hometunnel-udpx']:
             self.assertIn('SYSTEMCTL enable --now '+unit,result.stdout)
             self.assertIn('SYSTEMCTL is-enabled --quiet '+unit,result.stdout)
     def test_fresh_install_reserves_port_after_routing_and_base(self):
-        source=(ROOT/'install-hexporn.sh').read_text()
+        source=(ROOT/'install-hometunnel.sh').read_text()
         self.assertLess(source.index('bash "$script_dir/apply-legacy-udp-fix.sh"'),source.index('bash "$script_dir/udpx-manage.sh" install'))
         self.assertLess(source.index('bash "$script_dir/udpx-manage.sh" install'),source.index('bash "$script_dir/udpx-1707.sh" activate'))
 

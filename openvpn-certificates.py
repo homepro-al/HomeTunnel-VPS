@@ -20,19 +20,19 @@ import urllib.request
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-STATE=Path(os.environ.get('V6_STATE_DIR','/etc/hexporn-v6'))
+STATE=Path(os.environ.get('V6_STATE_DIR','/etc/hometunnel-v6'))
 REGISTRY=STATE/'openvpn-certificates.json'
 MANAGED=STATE/'openvpn-certificate-service.json'
 PKI=Path('/etc/openvpn/easy-rsa/pki')
 EASYRSA=Path('/etc/openvpn/easy-rsa/easyrsa')
 CLIENTS=Path('/etc/openvpn/certificate-clients')
-HOOK=Path('/usr/local/libexec/hexporn-v6-openvpn-policy.py')
-CONFIGS={kind:Path('/etc/openvpn/server/hexporn-'+kind+'.conf') for kind in ('udp','tcp')}
-SOCKETS={kind:Path('/run/hexporn-openvpn-'+kind+'.management') for kind in CONFIGS}
-RUNTIME_MANAGER=Path('/usr/local/lib/hexporn-v6/openvpn-certificates.py')
-TIMER=Path('/etc/systemd/system/hexporn-openvpn-certificates.timer')
-SWEEP=Path('/etc/systemd/system/hexporn-openvpn-certificates.service')
-BACKUPS=Path('/var/backups/hexporn-v6/openvpn-certificates')
+HOOK=Path('/usr/local/libexec/hometunnel-v6-openvpn-policy.py')
+CONFIGS={kind:Path('/etc/openvpn/server/hometunnel-'+kind+'.conf') for kind in ('udp','tcp')}
+SOCKETS={kind:Path('/run/hometunnel-openvpn-'+kind+'.management') for kind in CONFIGS}
+RUNTIME_MANAGER=Path('/usr/local/lib/hometunnel-v6/openvpn-certificates.py')
+TIMER=Path('/etc/systemd/system/hometunnel-openvpn-certificates.timer')
+SWEEP=Path('/etc/systemd/system/hometunnel-openvpn-certificates.service')
+BACKUPS=Path('/var/backups/hometunnel-v6/openvpn-certificates')
 CRL=Path('/etc/openvpn/eng-client.crl')
 
 
@@ -102,7 +102,7 @@ def crl():
 
 def render(text,kind):
     expected={
-        'verify-client-cert':'none','auth-user-pass-verify':'/usr/local/libexec/hexporn-v6-openvpn-auth via-file',
+        'verify-client-cert':'none','auth-user-pass-verify':'/usr/local/libexec/hometunnel-v6-openvpn-auth via-file',
         'username-as-common-name':'','duplicate-cn':''}
     for name,value in expected.items():
         rows=re.findall(r'^'+re.escape(name)+r'(?:[ \t]+([^\n]*))?$',text,re.M)
@@ -111,7 +111,7 @@ def render(text,kind):
         if re.search(r'^'+name+r'(?:\s|$)',text,re.M):raise ValueError('Existing custom hook/config requires review: '+name)
     hook=str(HOOK)+' --instance '+kind
     text=text.replace('verify-client-cert none','verify-client-cert optional')
-    text=text.replace('auth-user-pass-verify /usr/local/libexec/hexporn-v6-openvpn-auth via-file',
+    text=text.replace('auth-user-pass-verify /usr/local/libexec/hometunnel-v6-openvpn-auth via-file',
         'auth-user-pass-verify "'+hook+' auth" via-file')
     return text+'\nauth-user-pass-optional\nremote-cert-tls client\ncrl-verify '+str(CRL)+'\n'+\
         'tls-verify "'+hook+' tls"\nclient-connect "'+hook+' connect"\n'+\
@@ -134,8 +134,8 @@ def enable():
     atomic(HOOK,(ROOT/'openvpn-auth-policy.py').read_bytes(),0o700)
     try:
         for kind,path in CONFIGS.items():atomic(path,planned[kind])
-        run('systemctl','restart',*[f'hexporn-openvpn-{k}.service' for k in CONFIGS])
-        for kind in CONFIGS:run('systemctl','is-active','--quiet',f'hexporn-openvpn-{kind}.service')
+        run('systemctl','restart',*[f'hometunnel-openvpn-{k}.service' for k in CONFIGS])
+        for kind in CONFIGS:run('systemctl','is-active','--quiet',f'hometunnel-openvpn-{kind}.service')
         record=dict(schema=1,owner='eng-openvpn-mixed-auth',backup=str(backup),backupHashes={k:sha(backup/(k+'.conf')) for k in CONFIGS},hookSHA256=sha(HOOK),configs={k:sha(p) for k,p in CONFIGS.items()})
         save(MANAGED,record);audit(timer=False)
         atomic(RUNTIME_MANAGER,Path(__file__).read_bytes(),0o700)
@@ -152,7 +152,7 @@ def enable():
         MANAGED.unlink(missing_ok=True)
         for kind,path in CONFIGS.items():atomic(path,(backup/(kind+'.conf')).read_bytes())
         HOOK.unlink(missing_ok=True)
-        run('systemctl','restart',*[f'hexporn-openvpn-{k}.service' for k in CONFIGS])
+        run('systemctl','restart',*[f'hometunnel-openvpn-{k}.service' for k in CONFIGS])
         raise
     print('Mixed authentication enabled; password accounts preserved. Backup: '+str(backup))
 
@@ -169,8 +169,8 @@ def rollback():
     for kind,path in CONFIGS.items():atomic(path,(backup/(kind+'.conf')).read_bytes())
     TIMER.unlink(missing_ok=True);SWEEP.unlink(missing_ok=True)
     run('systemctl','daemon-reload')
-    run('systemctl','restart',*[f'hexporn-openvpn-{k}.service' for k in CONFIGS])
-    for kind in CONFIGS:run('systemctl','is-active','--quiet',f'hexporn-openvpn-{kind}.service')
+    run('systemctl','restart',*[f'hometunnel-openvpn-{k}.service' for k in CONFIGS])
+    for kind in CONFIGS:run('systemctl','is-active','--quiet',f'hometunnel-openvpn-{kind}.service')
     MANAGED.unlink();HOOK.unlink(missing_ok=True)
     print('Previous password configurations restored; certificate registry/keys retained privately.')
 
@@ -181,7 +181,7 @@ def audit(timer=True):
     if sha(HOOK)!=data['hookSHA256']:raise ValueError('Authentication hook changed')
     for kind,path in CONFIGS.items():
         if sha(path)!=data['configs'][kind]:raise ValueError('Managed configuration changed: '+kind)
-        run('systemctl','is-active','--quiet',f'hexporn-openvpn-{kind}.service')
+        run('systemctl','is-active','--quiet',f'hometunnel-openvpn-{kind}.service')
     if timer:
         run('systemctl','is-active','--quiet',TIMER.name)
         run('systemctl','is-enabled','--quiet',TIMER.name)

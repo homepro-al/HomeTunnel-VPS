@@ -3,13 +3,13 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'Run as root.' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
-units='hexporn-v6-tlsmux hexporn-v6-payloadgate hexporn-v6-sshws'
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
+units='hometunnel-v6-tlsmux hometunnel-v6-payloadgate hometunnel-v6-sshws'
 rollback_overrides() {
  for unit in $units; do
-  path="/etc/systemd/system/$unit.service.d/80-hexporn-ssh-backend.conf"
+  path="/etc/systemd/system/$unit.service.d/80-hometunnel-ssh-backend.conf"
   if [[ -f $path ]]; then
-   grep -q '^# Hexporn managed SSH capacity backend$' "$path" || { echo "Unrecognized override $path" >&2; return 1; }
+   grep -q '^# HomeTunnel managed SSH capacity backend$' "$path" || { echo "Unrecognized override $path" >&2; return 1; }
    rm -f -- "$path"
   fi
  done
@@ -19,7 +19,7 @@ rollback_overrides() {
 }
 if [[ ${1:-} == --rollback ]]; then
  rollback_overrides
- systemctl disable --now hexporn-v6-ssh-backend.service || true
+ systemctl disable --now hometunnel-v6-ssh-backend.service || true
  echo 'Gateways restored to the configured original backend.'
  exit 0
 fi
@@ -28,21 +28,21 @@ command -v python3 >/dev/null
 [[ -x /usr/sbin/sshd ]] || { echo 'OpenSSH server is required.' >&2; exit 1; }
 for unit in $units; do
  file="/etc/systemd/system/$unit.service"
- grep -q '^ExecStart=/usr/local/libexec/hexporn-v6-' "$file" || { echo "Unrecognized unit: $unit" >&2; exit 1; }
- path="/etc/systemd/system/$unit.service.d/80-hexporn-ssh-backend.conf"
+ grep -q '^ExecStart=/usr/local/libexec/hometunnel-v6-' "$file" || { echo "Unrecognized unit: $unit" >&2; exit 1; }
+ path="/etc/systemd/system/$unit.service.d/80-hometunnel-ssh-backend.conf"
  [[ ! -e $path ]] || { echo 'Capacity overrides already exist; use --rollback before reapplying.' >&2; exit 1; }
 done
-backend_unit=/etc/systemd/system/hexporn-v6-ssh-backend.service
-if [[ -e $backend_unit ]]; then grep -q '^Description=Hexporn dedicated loopback OpenSSH backend$' "$backend_unit" || exit 1; fi
+backend_unit=/etc/systemd/system/hometunnel-v6-ssh-backend.service
+if [[ -e $backend_unit ]]; then grep -q '^Description=HomeTunnel dedicated loopback OpenSSH backend$' "$backend_unit" || exit 1; fi
 config="$state_dir/sshd-backend.conf"
 reuse_backend=false
 listener="$(ss -H -ltnp 'sport = :2222')"
 if [[ -n $listener ]]; then
- main_pid="$(systemctl show --property=MainPID --value hexporn-v6-ssh-backend.service 2>/dev/null || true)"
- backend_exec="$(systemctl show --property=ExecStart --value hexporn-v6-ssh-backend.service 2>/dev/null || true)"
- if systemctl is-active --quiet hexporn-v6-ssh-backend.service \
+ main_pid="$(systemctl show --property=MainPID --value hometunnel-v6-ssh-backend.service 2>/dev/null || true)"
+ backend_exec="$(systemctl show --property=ExecStart --value hometunnel-v6-ssh-backend.service 2>/dev/null || true)"
+ if systemctl is-active --quiet hometunnel-v6-ssh-backend.service \
    && [[ -s $config ]] \
-   && grep -Fqx '# Hexporn dedicated backend; never included by the administrative SSH daemon.' "$config" \
+   && grep -Fqx '# HomeTunnel dedicated backend; never included by the administrative SSH daemon.' "$config" \
    && grep -Fxq 'Port 2222' "$config" \
    && grep -Fxq 'ListenAddress 127.0.0.1' "$config" \
    && [[ $backend_exec == *"/usr/sbin/sshd -D -e -f $config"* ]] \
@@ -51,7 +51,7 @@ if [[ -n $listener ]]; then
   /usr/sbin/sshd -t -f "$config"
   reuse_backend=true
  else
-  echo 'TCP 2222 is occupied by a listener that is not the verified Hexporn backend; no change applied.' >&2
+  echo 'TCP 2222 is occupied by a listener that is not the verified HomeTunnel backend; no change applied.' >&2
   exit 1
  fi
 fi
@@ -59,11 +59,11 @@ if [[ $reuse_backend == false ]]; then
  install -d -m 700 "$state_dir"
  install -d -m 755 /run/sshd
  cat > "$config" <<'EOF'
-# Hexporn dedicated backend; never included by the administrative SSH daemon.
+# HomeTunnel dedicated backend; never included by the administrative SSH daemon.
 Port 2222
 ListenAddress 127.0.0.1
 AddressFamily inet
-PidFile /run/hexporn-sshd-backend.pid
+PidFile /run/hometunnel-sshd-backend.pid
 PasswordAuthentication yes
 PubkeyAuthentication yes
 KbdInteractiveAuthentication no
@@ -91,13 +91,13 @@ EOF
  done
  ((keys > 0)) || { echo 'No existing OpenSSH host keys; no gateway change made.' >&2; exit 1; }
  chmod 600 "$config"
- if [[ -f /etc/ssh/hexporn-app-policy.conf ]]; then
-   printf '\n# ENG app certificate policy include\nMatch all\nInclude /etc/ssh/hexporn-app-policy.conf\n' >> "$config"
+ if [[ -f /etc/ssh/hometunnel-app-policy.conf ]]; then
+   printf '\n# ENG app certificate policy include\nMatch all\nInclude /etc/ssh/hometunnel-app-policy.conf\n' >> "$config"
  fi
  /usr/sbin/sshd -t -f "$config"
  cat > "$backend_unit" <<EOF
 [Unit]
-Description=Hexporn dedicated loopback OpenSSH backend
+Description=HomeTunnel dedicated loopback OpenSSH backend
 After=network.target
 
 [Service]
@@ -113,13 +113,13 @@ WantedBy=multi-user.target
 EOF
  systemd-analyze verify "$backend_unit"
  systemctl daemon-reload
- if systemctl is-active --quiet hexporn-v6-ssh-backend.service; then
-  systemctl restart hexporn-v6-ssh-backend.service
+ if systemctl is-active --quiet hometunnel-v6-ssh-backend.service; then
+  systemctl restart hometunnel-v6-ssh-backend.service
  else
-  systemctl enable --now hexporn-v6-ssh-backend.service
+  systemctl enable --now hometunnel-v6-ssh-backend.service
  fi
 else
- echo 'Reusing the verified active Hexporn SSH backend on 127.0.0.1:2222.'
+ echo 'Reusing the verified active HomeTunnel SSH backend on 127.0.0.1:2222.'
 fi
 python3 - <<'PY_CHECK'
 import socket, time
@@ -141,7 +141,7 @@ else:
 PY_CHECK
 # Install tested TLS HTTP/1 routing and relay updates before switching backend.
 bash "$script_dir/apply-connection-fixes.sh"
-backup="/var/backups/hexporn-v6/ssh-capacity-$(date -u +%Y%m%dT%H%M%SZ)"
+backup="/var/backups/hometunnel-v6/ssh-capacity-$(date -u +%Y%m%dT%H%M%SZ)"
 install -d -m 700 "$backup"
 for unit in $units; do
  cp -a "/etc/systemd/system/$unit.service" "$backup/$unit.service"
@@ -153,13 +153,13 @@ for unit in $units; do
  [[ $exec_line == *'-ssh-target 127.0.0.1:143'* ]] || { echo "Unexpected backend in $unit" >&2; false; }
  exec_line="${exec_line/-ssh-target 127.0.0.1:143/-ssh-target 127.0.0.1:2222}"
  install -d -m 755 "/etc/systemd/system/$unit.service.d"
- printf '# Hexporn managed SSH capacity backend\n[Unit]\nAfter=hexporn-v6-ssh-backend.service\nRequires=hexporn-v6-ssh-backend.service\n[Service]\nExecStart=\n%s\n' "$exec_line" > "/etc/systemd/system/$unit.service.d/80-hexporn-ssh-backend.conf"
+ printf '# HomeTunnel managed SSH capacity backend\n[Unit]\nAfter=hometunnel-v6-ssh-backend.service\nRequires=hometunnel-v6-ssh-backend.service\n[Service]\nExecStart=\n%s\n' "$exec_line" > "/etc/systemd/system/$unit.service.d/80-hometunnel-ssh-backend.conf"
 done
 printf 'SSH_BACKEND_TARGET=127.0.0.1:2222\n' > "$state_dir/ssh-capacity.env"
 chmod 600 "$state_dir/ssh-capacity.env"
 systemctl daemon-reload
 systemctl restart $units
-systemctl is-active --quiet hexporn-v6-ssh-backend $units
+systemctl is-active --quiet hometunnel-v6-ssh-backend $units
 [[ ! -r "$state_dir/runtime.env" ]] || source "$state_dir/runtime.env"
 V6_STATE_DIR="$state_dir" V6_PROBE_CERT="${V6_CERT_FILE:-${V6_STORED_CERT_FILE:-/etc/certificates/main.crt}}" python3 - <<'PY_TUNNEL'
 import json,os,socket,ssl

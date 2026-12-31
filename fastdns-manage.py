@@ -16,12 +16,12 @@ import sys
 import tempfile
 import time
 
-UNIT='hexporn-fastdns.service'
+UNIT='hometunnel-fastdns.service'
 UNIT_FILE=Path('/etc/systemd/system')/UNIT
-BINARY=Path('/usr/local/libexec/hexporn-fastdns')
-BASE=Path('/etc/hexporn-v6')
+BINARY=Path('/usr/local/libexec/hometunnel-fastdns')
+BASE=Path('/etc/hometunnel-v6')
 STATE=BASE/'fastdns.json'
-BACKUPS=Path('/var/backups/hexporn-v6/fastdns')
+BACKUPS=Path('/var/backups/hometunnel-v6/fastdns')
 SHA='28249654916d89c04b27ceee9e010b922e66d43af55a800915ca1196d91522d4'
 COMMIT='5db232867bb823b25252239413c4230949e3f7cc'
 URL='https://raw.githubusercontent.com/JotchuaST/FastDNS-HexCustom/'+COMMIT+'/fastdns-server-linux-amd64'
@@ -109,8 +109,8 @@ def owns(unit,listen):
     return pid.isdigit() and int(pid)>0 and any(len(row.split())>=4 and row.split()[3]==listen and set(re.findall(r'pid=(\d+)',row))=={pid} for row in rows)
 
 def backend():
-    run('systemctl','is-active','--quiet','hexporn-openvpn-udp.service')
-    pid=run('systemctl','show','hexporn-openvpn-udp.service','-p','MainPID','--value').stdout.strip()
+    run('systemctl','is-active','--quiet','hometunnel-openvpn-udp.service')
+    pid=run('systemctl','show','hometunnel-openvpn-udp.service','-p','MainPID','--value').stdout.strip()
     rows=run('ss','-Hlunp','sport = :1194').stdout
     if not pid.isdigit() or int(pid)==0 or not re.search(r'pid='+pid+r'[,)]',rows):raise ValueError('Managed OpenVPN UDP1194 listener is unavailable')
 
@@ -118,8 +118,8 @@ def unit_text(listen):
     endpoint(listen)
     return MARKER+f'''[Unit]
 Description=ENG FAST DNS relay to existing OpenVPN UDP
-Requires=hexporn-openvpn-udp.service
-After=network-online.target hexporn-openvpn-udp.service hexporn-firewall-migration.service hexporn-v6-udp-routing.service
+Requires=hometunnel-openvpn-udp.service
+After=network-online.target hometunnel-openvpn-udp.service hometunnel-firewall-migration.service hometunnel-v6-udp-routing.service
 Wants=network-online.target
 [Service]
 Type=simple
@@ -249,7 +249,7 @@ def main():
     if sys.platform!='linux' or os.geteuid()!=0 or platform.machine().lower() not in ('amd64','x86_64'):raise ValueError('Requires root on Linux amd64')
     os.umask(0o077)
     import fcntl
-    with open('/run/lock/hexporn-fastdns.lock','w') as lock:
+    with open('/run/lock/hometunnel-fastdns.lock','w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         if args.action=='install':install(args)
         elif args.action=='audit':audit()

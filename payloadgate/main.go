@@ -175,7 +175,7 @@ func main() {
 	sshTarget := flag.String("ssh-target", "127.0.0.1:143", "raw SSH target")
 	wsTarget := flag.String("ws-target", "127.0.0.1:3103", "SSH WebSocket target")
 	openvpnTarget := flag.String("openvpn-target", "127.0.0.1:10081", "OpenVPN HTTP upgrade target")
-	routeFile := flag.String("xray-routes", "/etc/hexporn-v6/xray-routes.json", "optional local Xray routes")
+	routeFile := flag.String("xray-routes", "/etc/hometunnel-v6/xray-routes.json", "optional local Xray routes")
 	flag.Parse()
 	if data, err := os.ReadFile(*routeFile); err == nil {
 		if err := json.Unmarshal(data, &xrayRoutes); err != nil {

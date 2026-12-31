@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-backup_dir="/var/backups/hexporn-v6/activate-$(date -u +%Y%m%dT%H%M%SZ)"
+backup_dir="/var/backups/hometunnel-v6/activate-$(date -u +%Y%m%dT%H%M%SZ)"
 activated=0
 
 die() { echo "v6 activation: $*" >&2; exit 1; }
@@ -16,7 +16,7 @@ trap 'if [[ "$activated" -eq 0 ]]; then V6_CONFIRM_STOP_BACKENDS=YES "$script_di
 if [[ "${V6_ALLOW_ACTIVE_V6:-}" == YES ]]; then
   echo 'Refreshing an explicitly confirmed active v6 deployment.'
   # A fresh-installer retry can reach this point after a previous attempt
-  # already started the private Hexporn backends.  They own ports such as
+  # already started the private HomeTunnel backends.  They own ports such as
   # 127.0.0.1:143, so stop only those managed units before start-local-
   # backends performs its port-conflict check.  Public SSH on port 22 is not
   # touched.
@@ -28,10 +28,10 @@ fi
 
 install -d -m 700 "$backup_dir"
 [[ -f /etc/haproxy/haproxy.cfg ]] && cp -a /etc/haproxy/haproxy.cfg "$backup_dir/haproxy.cfg"
-[[ -f /etc/nginx/conf.d/hexporn-v6-main.conf ]] && cp -a /etc/nginx/conf.d/hexporn-v6-main.conf "$backup_dir/"
-[[ -f /etc/nginx/conf.d/hexporn-v6-ntls.conf ]] && cp -a /etc/nginx/conf.d/hexporn-v6-ntls.conf "$backup_dir/"
-[[ -f /etc/nginx/conf.d/hexporn-v6-ssh-only.conf ]] && cp -a /etc/nginx/conf.d/hexporn-v6-ssh-only.conf "$backup_dir/"
-[[ -f /etc/nginx/conf.d/hexporn-v6-hash.conf ]] && cp -a /etc/nginx/conf.d/hexporn-v6-hash.conf "$backup_dir/"
+[[ -f /etc/nginx/conf.d/hometunnel-v6-main.conf ]] && cp -a /etc/nginx/conf.d/hometunnel-v6-main.conf "$backup_dir/"
+[[ -f /etc/nginx/conf.d/hometunnel-v6-ntls.conf ]] && cp -a /etc/nginx/conf.d/hometunnel-v6-ntls.conf "$backup_dir/"
+[[ -f /etc/nginx/conf.d/hometunnel-v6-ssh-only.conf ]] && cp -a /etc/nginx/conf.d/hometunnel-v6-ssh-only.conf "$backup_dir/"
+[[ -f /etc/nginx/conf.d/hometunnel-v6-hash.conf ]] && cp -a /etc/nginx/conf.d/hometunnel-v6-hash.conf "$backup_dir/"
 if [[ -e /etc/nginx/sites-enabled/default ]]; then
   # This fresh VPS is using the packaged welcome site. HAProxy must own the
   # public non-TLS ports so raw SSH payload bytes are never HTTP-parsed.
@@ -42,14 +42,14 @@ if [[ -e /etc/nginx/sites-enabled/default ]]; then
   rm -f /etc/nginx/sites-enabled/default
 fi
 
-install -m 600 "$state_dir/nginx-main-tls.conf" /etc/nginx/conf.d/hexporn-v6-main.conf
-install -m 600 "$state_dir/nginx-plain.conf" /etc/nginx/conf.d/hexporn-v6-ntls.conf
-install -m 600 "$state_dir/nginx-ssh-only.conf" /etc/nginx/conf.d/hexporn-v6-ssh-only.conf
-cat > /etc/nginx/conf.d/hexporn-v6-hash.conf <<'EOF'
+install -m 600 "$state_dir/nginx-main-tls.conf" /etc/nginx/conf.d/hometunnel-v6-main.conf
+install -m 600 "$state_dir/nginx-plain.conf" /etc/nginx/conf.d/hometunnel-v6-ntls.conf
+install -m 600 "$state_dir/nginx-ssh-only.conf" /etc/nginx/conf.d/hometunnel-v6-ssh-only.conf
+cat > /etc/nginx/conf.d/hometunnel-v6-hash.conf <<'EOF'
 # Needed for the v6 hostname on distributions with a small default hash bucket.
 server_names_hash_bucket_size 64;
 EOF
-chmod 644 /etc/nginx/conf.d/hexporn-v6-hash.conf
+chmod 644 /etc/nginx/conf.d/hometunnel-v6-hash.conf
 nginx -t
 
 install -m 600 "$state_dir/haproxy-443.cfg" /etc/haproxy/haproxy.cfg
@@ -70,9 +70,9 @@ EOF
 chmod 600 "$state_dir/ACTIVE-TEST-VPS.md"
 activated=1
 # Retire the previous separate GF gateway only after public routing succeeds.
-if [[ -f /etc/systemd/system/hexporn-v6-gfraw.service ]]; then
-  systemctl disable --now hexporn-v6-gfraw.service
-  rm -f /etc/systemd/system/hexporn-v6-gfraw.service
+if [[ -f /etc/systemd/system/hometunnel-v6-gfraw.service ]]; then
+  systemctl disable --now hometunnel-v6-gfraw.service
+  rm -f /etc/systemd/system/hometunnel-v6-gfraw.service
   systemctl daemon-reload
 fi
 echo "v6 test-VPS activation completed. Run protocol-health-v6.sh --live."

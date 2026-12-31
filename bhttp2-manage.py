@@ -16,16 +16,16 @@ import time
 import uuid
 
 ROOT=Path(__file__).resolve().parent
-BASE=Path('/etc/hexporn-v6')
-V1UNIT=Path('/etc/systemd/system/hexporn-bhttp.service')
+BASE=Path('/etc/hometunnel-v6')
+V1UNIT=Path('/etc/systemd/system/hometunnel-bhttp.service')
 STATE=BASE/'bhttp2-state.json'
 CONFIG=BASE/'bhttp-mux.json'
-DROPIN=Path('/etc/systemd/system/hexporn-bhttp.service.d/50-bhp2-mux.conf')
-V2UNIT=Path('/etc/systemd/system/hexporn-bhttp2.service')
-MUXUNIT=Path('/etc/systemd/system/hexporn-bhttp-mux.service')
-BINARY=Path('/usr/local/libexec/hexporn-bhttp-mux')
-BACKEND=Path('/opt/hexporn-bhttp2/server.py')
-BACKUPS=Path('/var/backups/hexporn-v6/bhttp2')
+DROPIN=Path('/etc/systemd/system/hometunnel-bhttp.service.d/50-bhp2-mux.conf')
+V2UNIT=Path('/etc/systemd/system/hometunnel-bhttp2.service')
+MUXUNIT=Path('/etc/systemd/system/hometunnel-bhttp-mux.service')
+BINARY=Path('/usr/local/libexec/hometunnel-bhttp-mux')
+BACKEND=Path('/opt/hometunnel-bhttp2/server.py')
+BACKUPS=Path('/var/backups/hometunnel-v6/bhttp2')
 V1='127.0.0.1:19091'
 V2='127.0.0.1:19092'
 
@@ -63,8 +63,8 @@ def original():
     if not found:raise ValueError('Unrecognized managed BHTTP ports.')
     ports=[int(p) for p in found[1].split()]
     if not ports or len(set(ports))!=len(ports) or any(p not in (90,8180,8081) for p in ports):raise ValueError('Unexpected BHTTP public ports.')
-    starts=re.findall(r'^ExecStart=(.+)$',run('systemctl','cat','hexporn-bhttp.service').stdout,re.M)
-    if len(starts)!=1 or not starts[0].startswith('/opt/hexporn-bhttp/bhttp-server ') or not re.search(r'--target\s+127\.0\.0\.1:22(?:\s|$)',starts[0]):raise ValueError('Unrecognized v1 unit or SSH backend; no change made.')
+    starts=re.findall(r'^ExecStart=(.+)$',run('systemctl','cat','hometunnel-bhttp.service').stdout,re.M)
+    if len(starts)!=1 or not starts[0].startswith('/opt/hometunnel-bhttp/bhttp-server ') or not re.search(r'--target\s+127\.0\.0\.1:22(?:\s|$)',starts[0]):raise ValueError('Unrecognized v1 unit or SSH backend; no change made.')
     match=re.search(r'--listen\s+(\S+)',starts[0])
     if not match or set(match[1].split(','))!={'0.0.0.0:'+str(p) for p in ports}:raise ValueError('v1 listener and port metadata differ.')
     private=starts[0][:match.start(1)]+V1+starts[0][match.end(1):]
@@ -96,8 +96,8 @@ WantedBy=multi-user.target
 '''
     mux=f'''[Unit]
 Description=ENG shared BHTTP v1/v2 frontend
-Wants=network-online.target hexporn-bhttp.service hexporn-bhttp2.service
-After=network-online.target hexporn-bhttp.service hexporn-bhttp2.service
+Wants=network-online.target hometunnel-bhttp.service hometunnel-bhttp2.service
+After=network-online.target hometunnel-bhttp.service hometunnel-bhttp2.service
 [Service]
 ExecStart={BINARY} --config {CONFIG}
 Restart=on-failure
@@ -122,7 +122,7 @@ def health(record,streams=True):
     unchanged(record)
     for path,h in record['installed'].items():
         if not Path(path).is_file() or sha(Path(path))!=h:raise ValueError('Managed BHTTP v2 file changed: '+path)
-    for unit,endpoint in [('hexporn-bhttp.service',V1),('hexporn-bhttp2.service',V2)]+[('hexporn-bhttp-mux.service','0.0.0.0:'+str(p)) for p in record['ports']]:
+    for unit,endpoint in [('hometunnel-bhttp.service',V1),('hometunnel-bhttp2.service',V2)]+[('hometunnel-bhttp-mux.service','0.0.0.0:'+str(p)) for p in record['ports']]:
         run('systemctl','is-active','--quiet',unit);run('systemctl','is-enabled','--quiet',unit);wait(unit,endpoint)
     if streams:
         run(sys.executable,ROOT/'bhttp-probe.py','--ports',*map(str,record['ports']),timeout=60)
@@ -139,7 +139,7 @@ def rollback(directory,internal=False):
     if not internal:
         if not STATE.exists():
             if not any(p.exists() for p in paths):
-                for port in old['ports']:wait('hexporn-bhttp.service','0.0.0.0:'+str(port))
+                for port in old['ports']:wait('hometunnel-bhttp.service','0.0.0.0:'+str(port))
                 print('BHTTP v2 is already rolled back.');return
             raise ValueError('Partial setup without state requires review.')
         record=json.loads(STATE.read_text())
@@ -148,14 +148,14 @@ def rollback(directory,internal=False):
         for p,h in record['installed'].items():
             if not Path(p).exists() and record['phase']=='preparing':continue
             if not Path(p).is_file() or sha(Path(p))!=h:raise ValueError('Managed file changed; rollback stopped.')
-    for u in ('hexporn-bhttp-mux.service','hexporn-bhttp2.service'):run('systemctl','disable','--now',u,check=False)
+    for u in ('hometunnel-bhttp-mux.service','hometunnel-bhttp2.service'):run('systemctl','disable','--now',u,check=False)
     for p in paths:
         # Preflight requires all these paths absent; only this setup's files removed.
         if p.exists():p.unlink()
     run('systemctl','daemon-reload')
-    if not all(owned('hexporn-bhttp.service','0.0.0.0:'+str(port)) for port in old['ports']):
-        run('systemctl','restart','hexporn-bhttp.service')
-    for port in old['ports']:wait('hexporn-bhttp.service','0.0.0.0:'+str(port))
+    if not all(owned('hometunnel-bhttp.service','0.0.0.0:'+str(port)) for port in old['ports']):
+        run('systemctl','restart','hometunnel-bhttp.service')
+    for port in old['ports']:wait('hometunnel-bhttp.service','0.0.0.0:'+str(port))
     run(sys.executable,ROOT/'bhttp-probe.py','--ports',*map(str,old['ports']),timeout=60)
     print('Original CRISDEV BHTTP v1 public listeners restored.')
 def install():
@@ -165,13 +165,13 @@ def install():
         health(record);return
     for p in (DROPIN,V2UNIT,MUXUNIT,BINARY,BACKEND,CONFIG):
         if p.exists() or p.is_symlink():raise ValueError('Existing unmanaged v2 path: '+str(p))
-    for u in ('hexporn-bhttp2.service','hexporn-bhttp-mux.service'):
+    for u in ('hometunnel-bhttp2.service','hometunnel-bhttp-mux.service'):
         if run('systemctl','cat',u,check=False).returncode==0:raise ValueError('Existing unmanaged unit: '+u)
-    helper=Path('/usr/local/lib/hexporn-v6/service-health-v6.sh')
+    helper=Path('/usr/local/lib/hometunnel-v6/service-health-v6.sh')
     if helper.exists() and sha(helper)!=sha(ROOT/'service-health-v6.sh'):raise ValueError('Refresh helpers first: bash ./refresh-menu-v6.sh')
-    for u in ('hexporn-bhttp.service',):run('systemctl','is-active','--quiet',u);run('systemctl','is-enabled','--quiet',u)
+    for u in ('hometunnel-bhttp.service',):run('systemctl','is-active','--quiet',u);run('systemctl','is-enabled','--quiet',u)
     ports,private,protected=original()
-    for p in ports:wait('hexporn-bhttp.service','0.0.0.0:'+str(p))
+    for p in ports:wait('hometunnel-bhttp.service','0.0.0.0:'+str(p))
     free(V1);free(V2)
     module(ROOT/'slipstream-install.py').memory_preflight()
     pin=json.loads((ROOT/'bhttp2/pin.json').read_text());binary=ROOT/'bhttp2/bhttp-mux-linux-amd64'
@@ -196,13 +196,13 @@ def install():
     print('BHTTP v2 backup: '+str(backup),flush=True)
     try:
         for p in (V2UNIT,MUXUNIT,BINARY,BACKEND,CONFIG):atomic(p,*content[p])
-        run('systemctl','daemon-reload');run('systemctl','enable','--now','hexporn-bhttp2.service');wait('hexporn-bhttp2.service',V2)
+        run('systemctl','daemon-reload');run('systemctl','enable','--now','hometunnel-bhttp2.service');wait('hometunnel-bhttp2.service',V2)
         probe=module(ROOT/'bhttp2/probe.py');probe.check_capability(('127.0.0.1',19092));probe.check_persistence(('127.0.0.1',19092))
-        run('systemctl','enable','hexporn-bhttp-mux.service')
+        run('systemctl','enable','hometunnel-bhttp-mux.service')
         atomic(DROPIN,*content[DROPIN]);run('systemctl','daemon-reload')
         print('Switching shared BHTTP ports; existing BHTTP sessions disconnect.',flush=True)
-        run('systemctl','restart','hexporn-bhttp.service');wait('hexporn-bhttp.service',V1)
-        run('systemctl','start','hexporn-bhttp-mux.service');health(record)
+        run('systemctl','restart','hometunnel-bhttp.service');wait('hometunnel-bhttp.service',V1)
+        run('systemctl','start','hometunnel-bhttp-mux.service');health(record)
         record['phase']='active';atomic(STATE,(json.dumps(record,indent=2)+'\n').encode(),0o600)
     except BaseException:
         print('BHTTP v2 setup failed; restoring v1 public listeners.',file=sys.stderr);rollback(backup,True);raise
@@ -213,9 +213,9 @@ def main():
     sub.add_parser('install');sub.add_parser('audit');r=sub.add_parser('rollback');r.add_argument('backup')
     args=p.parse_args()
     if sys.platform!='linux' or platform.machine() not in ('x86_64','amd64') or os.geteuid()!=0:p.error('Run as root on Linux amd64.')
-    if os.environ.get('V6_STATE_DIR','/etc/hexporn-v6')!='/etc/hexporn-v6':p.error('This shared-listener integration currently requires /etc/hexporn-v6; no custom state was changed.')
+    if os.environ.get('V6_STATE_DIR','/etc/hometunnel-v6')!='/etc/hometunnel-v6':p.error('This shared-listener integration currently requires /etc/hometunnel-v6; no custom state was changed.')
     import fcntl
-    with open('/run/lock/hexporn-bhttp2.lock','w') as lock:
+    with open('/run/lock/hometunnel-bhttp2.lock','w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         try:
             if args.action=='install':install()

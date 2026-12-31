@@ -2,11 +2,11 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 account="${1:-}"
 identity="${2:-}"
 shared=false
-bundle="/etc/hexporn-app-auth/bundle-$account.json"
+bundle="/etc/hometunnel-app-auth/bundle-$account.json"
 if [[ -n $identity ]] || ! bash "$script_dir/app-ssh-auth.sh" bundle-check "$account" 2>/dev/null; then
   bundle="$(mktemp)"
   trap 'rm -f -- "$bundle"' EXIT

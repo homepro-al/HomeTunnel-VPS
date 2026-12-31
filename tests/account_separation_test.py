@@ -62,7 +62,7 @@ class AccountDispatchTest(unittest.TestCase):
         self.store = self.state / 'ssh-users.json'
         self.store.write_text(json.dumps([dict(name='normal', expiresAt='2030-01-01'), dict(name='cert', expiresAt='2030-01-01')]))
         (self.auth / 'devices.json').write_text('{"version":1,"devices":[{"username":"cert","device":"certificate-account","status":"active"}]}')
-        helper = (ROOT / 'ssh-account-types.py').read_text().replace("Path('/etc/hexporn-app-auth')", 'Path(' + repr(self.auth.as_posix()) + ')')
+        helper = (ROOT / 'ssh-account-types.py').read_text().replace("Path('/etc/hometunnel-app-auth')", 'Path(' + repr(self.auth.as_posix()) + ')')
         (self.root / 'ssh-account-types.py').write_bytes(helper.encode())
         source = (ROOT / 'ssh-accounts.sh').read_text(encoding='utf-8')
         source = '\n'.join(line for line in source.splitlines() if not line.startswith('[[ $EUID') and not line.startswith('[[ "${EUID}"'))

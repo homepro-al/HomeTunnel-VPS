@@ -27,12 +27,12 @@ def main():
     if sys.platform != 'linux' or os.geteuid() != 0:
         parser.error('Run as root on Linux')
     import fcntl
-    with open('/run/lock/hexporn-epro.lock', 'w') as lock:
+    with open('/run/lock/hometunnel-epro.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         os.umask(0o077)
         upgrade = load('epro-upgrade')
         network = load('slowdns-network')
-        unit = 'hexporn-slowdns.service'
+        unit = 'hometunnel-slowdns.service'
         upgrade.run('systemctl', 'is-active', '--quiet', unit)
         upgrade.run('systemctl', 'is-enabled', '--quiet', unit)
         text = Path('/etc/systemd/system', unit).read_text()
@@ -46,7 +46,7 @@ def main():
             raise ValueError('An assigned global IPv4 address is required')
         address = ':53' if args.dual_stack == 'yes' else ipv4 + ':53'
         network.inspect(address, preflight=True)
-        runtime = Path('/usr/local/lib/hexporn-v6')
+        runtime = Path('/usr/local/lib/hometunnel-v6')
         runtime.mkdir(parents=True, exist_ok=True)
         helper = runtime / 'slowdns-network.py'
         if helper.resolve() != (ROOT / 'slowdns-network.py').resolve():

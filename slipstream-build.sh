@@ -13,7 +13,7 @@ cargo --version >/dev/null && rustc --version >/dev/null || {
   echo 'Rust/Cargo toolchain is incomplete. Resolve it before building; do not retry builds on an OOM-constrained VPS.' >&2
   exit 1
 }
-output="${1:-/var/cache/hexporn-slipstream/$pin}"
+output="${1:-/var/cache/hometunnel-slipstream/$pin}"
 mkdir -p "$output"
 output="$(cd -- "$output" && pwd)"
 [[ -z $(find "$output" -mindepth 1 -maxdepth 1 -print -quit) ]] || { echo 'Build directory is not empty; choose a new output directory rather than overwriting it.' >&2; exit 1; }

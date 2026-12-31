@@ -29,7 +29,7 @@ class FastDns(unittest.TestCase):
     def lifecycle(self,fail=False,adopt=False):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);payload=b'fixture binary';binary=root/'source';binary.write_bytes(payload)
-            paths={'BASE':root/'state','STATE':root/'state/fastdns.json','BINARY':root/'libexec/fastdns','UNIT_FILE':root/'units/hexporn-fastdns.service','BACKUPS':root/'backups','SHA':hashlib.sha256(payload).hexdigest()}
+            paths={'BASE':root/'state','STATE':root/'state/fastdns.json','BINARY':root/'libexec/fastdns','UNIT_FILE':root/'units/hometunnel-fastdns.service','BACKUPS':root/'backups','SHA':hashlib.sha256(payload).hexdigest()}
             calls=[]
             def run(*args,**kwargs):
                 calls.append(args)
@@ -69,9 +69,9 @@ class FastDns(unittest.TestCase):
     def test_ambiguous_nft_redirect_refuses_install(self):
         with self.assertRaises(ValueError):m.check_nat({'nftables':[{'rule':{'family':'inet','expr':[{'redirect':{'port':36717}}]}}]},5454)
     def test_integrated(self):
-        for name in ['install-hexporn.sh','activate-default-transports.sh','protocol-health-v6.sh','openvpn-accounts.sh']:
+        for name in ['install-hometunnel.sh','activate-default-transports.sh','protocol-health-v6.sh','openvpn-accounts.sh']:
             self.assertIn('fastdns-manage.sh',(ROOT/name).read_text(encoding='utf8'))
-        self.assertIn('hexporn-fastdns',(ROOT/'enable-hexporn-services.sh').read_text())
+        self.assertIn('hometunnel-fastdns',(ROOT/'enable-hometunnel-services.sh').read_text())
         self.assertIn("'fastdns'",(ROOT/'service-control.py').read_text())
 
 if __name__=='__main__':unittest.main()

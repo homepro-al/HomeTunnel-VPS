@@ -18,10 +18,10 @@ spec = importlib.util.spec_from_file_location('udpx_manager', ROOT/'udpx-manage.
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 MARKER = m.BASE/'udpx-1707-reservation.json'
-HELPER = Path('/usr/local/libexec/hexporn-v6-udp-routing')
+HELPER = Path('/usr/local/libexec/hometunnel-v6-udp-routing')
 ROUTES = m.BASE/'routes.json'
-HEALTH = Path('/usr/local/lib/hexporn-v6/service-health-v6.sh')
-BACKUPS = Path('/var/backups/hexporn-v6/udpx-1707')
+HEALTH = Path('/usr/local/lib/hometunnel-v6/service-health-v6.sh')
+BACKUPS = Path('/var/backups/hometunnel-v6/udpx-1707')
 FILES = (MARKER, HELPER, ROUTES, HEALTH, m.UNIT_FILE, m.SCRIPT, m.STATE)
 
 
@@ -40,7 +40,7 @@ def expected_rules(interface, reserved=False):
 
 
 def managed_table(interface, reserved=False):
-    data=json.loads(m.run('nft','-j','list','table','ip','hexporn_v6_udp').stdout)
+    data=json.loads(m.run('nft','-j','list','table','ip','hometunnel_v6_udp').stdout)
     rules=[];chains=[]
     for entry in data['nftables']:
         if 'rule' in entry:rules.append(entry['rule']['expr'])
@@ -60,7 +60,7 @@ def interface():
 
 def external_nat_check():
     data=json.loads(m.run('nft','-j','list','ruleset').stdout)
-    data['nftables']=[entry for entry in data['nftables'] if not (entry.get('rule',{}).get('family')=='ip' and entry.get('rule',{}).get('table')=='hexporn_v6_udp')]
+    data['nftables']=[entry for entry in data['nftables'] if not (entry.get('rule',{}).get('family')=='ip' and entry.get('rule',{}).get('table')=='hometunnel_v6_udp')]
     m.checks.check_nat(data,1707)
     for command in ('iptables-save','iptables-legacy-save'):
         if shutil.which(command):m.checks.check_legacy(m.run(command,'-t','nat').stdout,1707)
@@ -117,7 +117,7 @@ def rollback(path, internal=False):
         p=Path(name)
         if item is None:p.unlink(missing_ok=True)
         else:m.checks.atomic(p,(path/item['file']).read_bytes(),item['mode'])
-    with open(path/'restore.nft','wb') as handle:handle.write(b'delete table ip hexporn_v6_udp\n'+table)
+    with open(path/'restore.nft','wb') as handle:handle.write(b'delete table ip hometunnel_v6_udp\n'+table)
     m.run('nft','-c','-f',str(path/'restore.nft'))
     m.run('nft','-f',str(path/'restore.nft'))
     m.run('systemctl','daemon-reload')
@@ -165,7 +165,7 @@ def activate():
         health=HEALTH.read_text()
         if 'udpx-1707-reservation.json' not in health:
             if health.count('check() {\n')!=1:raise ValueError('Helper de salud desconocido; revísalo antes de migrar')
-            health=health.replace('check() {\n','check() {\n  if [[ ${1:-} == hexporn-udpx.service && -s /etc/hexporn-v6/udpx-1707-reservation.json ]] && grep -q \'"phase": "preparing"\' /etc/hexporn-v6/udpx-1707-reservation.json; then return 0; fi\n')
+            health=health.replace('check() {\n','check() {\n  if [[ ${1:-} == hometunnel-udpx.service && -s /etc/hometunnel-v6/udpx-1707-reservation.json ]] && grep -q \'"phase": "preparing"\' /etc/hometunnel-v6/udpx-1707-reservation.json; then return 0; fi\n')
         health_body=health.encode()
     BACKUPS.mkdir(parents=True,exist_ok=True,mode=0o700)
     backup=BACKUPS/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+uuid.uuid4().hex[:8]);backup.mkdir(mode=0o700)
@@ -176,7 +176,7 @@ def activate():
         if p.exists():
             m.checks.atomic(backup/str(i),p.read_bytes(),0o600)
             meta['files'][str(p)]=dict(file=str(i),sha256=m.checks.sha(p),mode=p.stat().st_mode&0o777)
-    m.checks.atomic(backup/'table.nft',m.run('nft','list','table','ip','hexporn_v6_udp').stdout.encode(),0o600)
+    m.checks.atomic(backup/'table.nft',m.run('nft','list','table','ip','hometunnel_v6_udp').stdout.encode(),0o600)
     meta['tableSHA256']=m.checks.sha(backup/'table.nft')
     import hashlib
     if m.checks.sha(m.SOURCE)!=m.SOURCE_SHA256:raise ValueError('La suma de verificación del servidor UDPX de JotchuaST no coincide')
@@ -226,7 +226,7 @@ def main():
     if sys.platform!='linux' or os.geteuid()!=0:raise ValueError('Ejecuta como root en Linux')
     os.umask(0o077)
     import fcntl
-    with open('/run/lock/hexporn-udpx.lock','w') as lock:
+    with open('/run/lock/hometunnel-udpx.lock','w') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         if args.action=='activate':activate()
         elif args.action=='audit':audit()

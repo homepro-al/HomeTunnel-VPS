@@ -14,7 +14,7 @@ import time
 TOOLS = ('iptables', 'iptables-nft', 'iptables-legacy', 'ip6tables', 'ip6tables-nft', 'ip6tables-legacy')
 PERSISTED = tuple(Path(p) for p in ('/etc/iptables/rules.v4', '/etc/iptables/rules.v6',
     '/etc/iptables/rules.v4.legacy', '/etc/iptables/rules.v6.legacy', '/etc/iptables.rules', '/etc/ip6tables.rules'))
-BACKUPS = Path('/var/backups/hexporn-v6/legacy-udp-persistence')
+BACKUPS = Path('/var/backups/hometunnel-v6/legacy-udp-persistence')
 
 
 def obsolete(line, iface):
@@ -75,7 +75,7 @@ def clean_saved(path, iface):
     with os.fdopen(fd, 'wb') as stream:
         stream.write(before)
         stream.flush(); os.fsync(stream.fileno())
-    fd, temporary = tempfile.mkstemp(prefix='.hexporn-udp-', dir=path.parent)
+    fd, temporary = tempfile.mkstemp(prefix='.hometunnel-udp-', dir=path.parent)
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(after.encode('utf-8', errors='surrogateescape'))
@@ -129,7 +129,7 @@ def clean_runtime(iface):
 def wait_udp():
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
-        pid = run(['systemctl', 'show', 'hexporn-udp-custom.service', '-p', 'MainPID', '--value'])
+        pid = run(['systemctl', 'show', 'hometunnel-udp-custom.service', '-p', 'MainPID', '--value'])
         sockets = run(['ss', '-H', '-lunp', 'sport = :36717'])
         if pid.returncode == sockets.returncode == 0 and re.fullmatch(r'[1-9]\d*', pid.stdout.strip()):
             if re.search(r'pid=' + re.escape(pid.stdout.strip()) + r'[,)]', sockets.stdout):
@@ -139,7 +139,7 @@ def wait_udp():
 
 
 def native_ready(if_ready):
-    native = run(['nft', 'list', 'table', 'ip', 'hexporn_v6_udp'])
+    native = run(['nft', 'list', 'table', 'ip', 'hometunnel_v6_udp'])
     if native.returncode:
         if if_ready and re.search(r'No such file or directory|does not exist', native.stderr, re.I):
             print('[SKIP] Native ENG UDP policy not ready; ordered migration will run after it starts')
@@ -161,7 +161,7 @@ def main():
     if not native_ready(args.if_ready):
         return
     os.umask(0o077)
-    lockdir = Path('/run/hexporn-firewall')
+    lockdir = Path('/run/hometunnel-firewall')
     lockdir.mkdir(mode=0o700, exist_ok=True)
     info = lockdir.stat()
     if lockdir.is_symlink() or info.st_uid != 0 or info.st_mode & 0o077:

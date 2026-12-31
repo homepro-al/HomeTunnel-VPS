@@ -3,7 +3,7 @@
 # also the account identifier presented by compatible mobile clients.
 set -euo pipefail
 
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 # Serialize the complete read/modify/render transaction, including expiry jobs.
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 install -d -m 700 "$state_dir"
@@ -39,7 +39,7 @@ render() {
   [[ -s "$cert" && -s "$key" ]] || die 'saved certificate paths are missing; run install-v6.sh with V6_CERT_FILE and V6_KEY_FILE'
   users="$(jq -r '[.[].password] | @json' "$store")"
   tmp="$(mktemp /etc/zivpn/config.json.XXXXXX)"
-  jq -n --arg cert "$cert" --arg key "$key" --arg obfs "${V6_ZIVPN_OBFS:-hexporn-zivpn}" --argjson users "$users" '{listen:":5667",cert:$cert,key:$key,obfs:$obfs,auth:{mode:"passwords",config:$users}}' > "$tmp"
+  jq -n --arg cert "$cert" --arg key "$key" --arg obfs "${V6_ZIVPN_OBFS:-hometunnel-zivpn}" --argjson users "$users" '{listen:":5667",cert:$cert,key:$key,obfs:$obfs,auth:{mode:"passwords",config:$users}}' > "$tmp"
   chmod 600 "$tmp"; mv -f "$tmp" "$config"
   systemctl enable --now zivpn.service
   systemctl restart zivpn.service
@@ -58,7 +58,7 @@ case "$action" in
     expiry="$(date -u -d "+$days days" +%F)"
     tmp="$(mktemp "$state_dir/.zivpn-users.XXXXXX")"
     jq --arg p "$password" --arg e "$expiry" '. + [{password:$p,expiresAt:$e}]' "$store" > "$tmp"; commit "$tmp"; render
-    ui_success_title 'ZIVPN ACCOUNT CREATED'; ui_kv 'Host' "${V6_DOMAIN:-$(jq -r '.primaryDomain' "$state_dir/routes.json")}"; ui_kv 'Port Range' '6000-19999 UDP'; ui_kv 'User (Pass)' "$password"; ui_kv 'Obfs' "${V6_ZIVPN_OBFS:-hexporn-zivpn}"; ui_kv 'Expiry Date' "$expiry"; ui_rule
+    ui_success_title 'ZIVPN ACCOUNT CREATED'; ui_kv 'Host' "${V6_DOMAIN:-$(jq -r '.primaryDomain' "$state_dir/routes.json")}"; ui_kv 'Port Range' '6000-19999 UDP'; ui_kv 'User (Pass)' "$password"; ui_kv 'Obfs' "${V6_ZIVPN_OBFS:-hometunnel-zivpn}"; ui_kv 'Expiry Date' "$expiry"; ui_rule
     ;;
   renew)
     valid_password "$password" || die 'invalid password/username'; valid_days "$days" || die 'validity must be a positive number of days'

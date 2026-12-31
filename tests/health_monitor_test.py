@@ -63,7 +63,7 @@ test "$restarts" = 2
         start = source.index('if [[ ! "$script_dir/service-health-v6.sh"')
         block = source[start:source.index('fi\n', start)+3]
         # Substitute the runtime directory with the fixture, keeping the actual guard.
-        block = block.replace('/usr/local/lib/hexporn-v6/service-health-v6.sh', '$target')
+        block = block.replace('/usr/local/lib/hometunnel-v6/service-health-v6.sh', '$target')
         setup = r'''
 set -eu
 fixture=$(mktemp -d)

@@ -6,17 +6,17 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('manager',ROOT/'bhttp2-manage.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-LINE='ExecStart=/opt/hexporn-bhttp/bhttp-server --listen 0.0.0.0:90,0.0.0.0:8180,0.0.0.0:8081 --target 127.0.0.1:22 --session-timeout 180s\n'
+LINE='ExecStart=/opt/hometunnel-bhttp/bhttp-server --listen 0.0.0.0:90,0.0.0.0:8180,0.0.0.0:8081 --target 127.0.0.1:22 --session-timeout 180s\n'
 
 class ManagementTests(unittest.TestCase):
  def test_ss_wildcard_normalization_keeps_strict_pid_and_private_address_checks(self):
   for address,expected in [('0.0.0.0:90',True),('*:90',True),('127.0.0.1:90',False),('1.2.3.4:90',False)]:
    responses=[subprocess.CompletedProcess([],0,'553\n',''),subprocess.CompletedProcess([],0,'LISTEN 0 4096 '+address+' *:* users:(("bhttp-server",pid=553,fd=3))\n','')]
-   with patch.object(m,'run',side_effect=responses):self.assertEqual(m.owned('hexporn-bhttp.service','0.0.0.0:90'),expected)
+   with patch.object(m,'run',side_effect=responses):self.assertEqual(m.owned('hometunnel-bhttp.service','0.0.0.0:90'),expected)
   responses=[subprocess.CompletedProcess([],0,'553\n',''),subprocess.CompletedProcess([],0,'LISTEN 0 4096 *:90 *:* users:(("other",pid=554,fd=3))\n','')]
-  with patch.object(m,'run',side_effect=responses):self.assertFalse(m.owned('hexporn-bhttp.service','0.0.0.0:90'))
+  with patch.object(m,'run',side_effect=responses):self.assertFalse(m.owned('hometunnel-bhttp.service','0.0.0.0:90'))
   responses=[subprocess.CompletedProcess([],0,'553\n',''),subprocess.CompletedProcess([],0,'LISTEN 0 4096 *:19091 *:* users:(("bhttp-server",pid=553,fd=3))\n','')]
-  with patch.object(m,'run',side_effect=responses):self.assertFalse(m.owned('hexporn-bhttp.service','127.0.0.1:19091'))
+  with patch.object(m,'run',side_effect=responses):self.assertFalse(m.owned('hometunnel-bhttp.service','127.0.0.1:19091'))
  def fixture(self,stack,path):
   for name in ('STATE','CONFIG','DROPIN','V2UNIT','MUXUNIT','BINARY','BACKEND','V1UNIT'):
    stack.enter_context(patch.object(m,name,path/name))
@@ -34,7 +34,7 @@ class ManagementTests(unittest.TestCase):
   def run(*args,**kwargs):
    calls.append(args)
    if args[:2]==('systemctl','cat'):
-    if args[2]=='hexporn-bhttp.service':return subprocess.CompletedProcess(args,0,m.V1UNIT.read_text(),'')
+    if args[2]=='hometunnel-bhttp.service':return subprocess.CompletedProcess(args,0,m.V1UNIT.read_text(),'')
     return subprocess.CompletedProcess(args,1,'','absent')
    return subprocess.CompletedProcess(args,0,'','')
   stack.enter_context(patch.object(m,'run',side_effect=run))
@@ -54,7 +54,7 @@ class ManagementTests(unittest.TestCase):
    calls=self.fixture(stack,Path(temp));stack.enter_context(patch.object(m,'health',side_effect=ValueError('probe failure')))
    with self.assertRaisesRegex(ValueError,'probe failure'):m.install()
    self.assertFalse(m.STATE.exists());self.assertFalse(m.DROPIN.exists());self.assertEqual(m.V1UNIT.read_text(),LINE)
-   self.assertTrue(any(a==('systemctl','restart','hexporn-bhttp.service') for a in calls))
+   self.assertTrue(any(a==('systemctl','restart','hometunnel-bhttp.service') for a in calls))
  def test_rollback_and_repeat_restore_only_owned_paths(self):
   with tempfile.TemporaryDirectory() as temp,contextlib.ExitStack() as stack:
    calls=self.fixture(stack,Path(temp));other=Path(temp)/'other-rule';other.write_text('keep');m.install();backup=json.loads(m.STATE.read_text())['backup'];m.rollback(backup);calls.clear();m.rollback(backup)
@@ -75,6 +75,6 @@ class ManagementTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'integrity'):m.install()
    self.assertFalse(m.STATE.exists());self.assertFalse(any('restart' in a for a in calls))
  def test_units_do_not_require_backend_for_frontend_liveness(self):
-  v2,mux=m.units();self.assertIn('MemoryMax=192M',v2);self.assertIn('MemoryMax=64M',mux);self.assertNotIn('CAP_NET_ADMIN',v2+mux);self.assertNotIn('Requires=hexporn-bhttp2',mux)
+  v2,mux=m.units();self.assertIn('MemoryMax=192M',v2);self.assertIn('MemoryMax=64M',mux);self.assertNotIn('CAP_NET_ADMIN',v2+mux);self.assertNotIn('Requires=hometunnel-bhttp2',mux)
 
 if __name__=='__main__':unittest.main()

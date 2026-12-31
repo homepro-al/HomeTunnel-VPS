@@ -5,7 +5,7 @@ set -euo pipefail
 
 echo '===== v6 UDP routing audit (read-only) ====='
 echo
-state_dir="${V6_STATE_DIR:-/etc/hexporn-v6}"
+state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 socksip_range='1195-3999'
 udpx_reserved=0
 fastdns_port=""
@@ -77,15 +77,15 @@ elif ((port >= 6000 && port <= 19999)); then echo 'This port belongs to ZiVPN.'
 elif ((port >= 20000 && port <= 50000)); then echo 'This port belongs to Hysteria 1.'
 elif ((port >= 1195 && port <= 3999)); then echo 'This port belongs to SocksIP UDP.'
 elif ((port >= 50001)); then echo 'This port routes to UDP Custom backend 36717.'
-else echo 'This port is unallocated by Hexporn.'
+else echo 'This port is unallocated by HomeTunnel.'
 fi
 printf 'For a UDP Custom test use the VPS IPv4 address, public UDP 53000, and a valid SSH account.\n'
 echo
-for unit in hexporn-udp-custom hexporn-badvpn hexporn-v6-udp-routing hexporn-socksip-network hexporn-socksip; do
+for unit in hometunnel-udp-custom hometunnel-badvpn hometunnel-v6-udp-routing hometunnel-socksip-network hometunnel-socksip; do
   printf '%s: ' "$unit"
   systemctl is-active "$unit" || true
 done
-if command -v jq >/dev/null && [[ -r /etc/hexporn-udp-custom/config.json ]]; then
-  jq '{listen, authMode: .auth.mode}' /etc/hexporn-udp-custom/config.json
+if command -v jq >/dev/null && [[ -r /etc/hometunnel-udp-custom/config.json ]]; then
+  jq '{listen, authMode: .auth.mode}' /etc/hometunnel-udp-custom/config.json
 fi
-journalctl -u hexporn-udp-custom -u hexporn-badvpn --no-pager -n 30 || true
+journalctl -u hometunnel-udp-custom -u hometunnel-badvpn --no-pager -n 30 || true

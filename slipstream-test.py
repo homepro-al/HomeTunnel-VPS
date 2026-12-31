@@ -218,10 +218,10 @@ def main():
     stage.add_argument('--build', required=True)
     stage.add_argument('--domain', required=True)
     stage.add_argument('--listen', default='127.0.0.1:5300')
-    stage.add_argument('--directory', default='/var/lib/hexporn-slipstream-test')
+    stage.add_argument('--directory', default='/var/lib/hometunnel-slipstream-test')
     for action in ('run', 'probe', 'export'):
         command = sub.add_parser(action)
-        command.add_argument('--directory', default='/var/lib/hexporn-slipstream-test')
+        command.add_argument('--directory', default='/var/lib/hometunnel-slipstream-test')
         if action == 'probe':
             command.add_argument('--resolver', help='Explicit dispatcher endpoint for an isolated encrypted probe')
     args = parser.parse_args()

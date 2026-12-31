@@ -12,7 +12,7 @@ import subprocess
 import tarfile
 import tempfile
 
-UNITS=('hexporn-hy1-cert-hop.service','hexporn-hy1-cert.service')
+UNITS=('hometunnel-hy1-cert-hop.service','hometunnel-hy1-cert.service')
 TABLE='eng_hy1_cert_hop'
 TABLE_MARKER='ENG-HY1-CERT-HOP-v1'
 
@@ -28,7 +28,7 @@ def table_present():
 
 def retire(checkout=None,root=Path('/')):
     def system(path):return root/path.lstrip('/')
-    paths=[];units=[];state_paths={system('/etc/hexporn-hy1-cert')}
+    paths=[];units=[];state_paths={system('/etc/hometunnel-hy1-cert')}
     for unit in UNITS:
         path=system('/etc/systemd/system')/unit
         if path.is_symlink():raise ValueError('Refusing an unexpected symlinked certificate unit')
@@ -47,20 +47,20 @@ def retire(checkout=None,root=Path('/')):
         data=json.loads((state/'settings.json').read_text())
         if data.get('owner')!='eng-hy1-cert':raise ValueError('Refusing unowned certificate state')
         metadata.append(data);paths.append(state)
-    binary=system('/usr/local/libexec/hexporn-hy1-cert')
+    binary=system('/usr/local/libexec/hometunnel-hy1-cert')
     if binary.exists():
         if binary.is_symlink():raise ValueError('Refusing a symlinked certificate binary')
         digest=hashlib.sha256(binary.read_bytes()).hexdigest()
         if not any(m.get('binarySHA256')==digest for m in metadata):raise ValueError('Certificate binary ownership checksum does not match')
         paths.append(binary)
-    helper=system('/usr/local/libexec/hexporn-hy1-cert-hop.py')
+    helper=system('/usr/local/libexec/hometunnel-hy1-cert-hop.py')
     if helper.exists():
         if helper.is_symlink() or TABLE_MARKER not in helper.read_text():raise ValueError('Refusing an unowned forwarding helper')
         paths.append(helper)
-    runtime=system('/usr/local/lib/hexporn-v6')
+    runtime=system('/usr/local/lib/hometunnel-v6')
     directories=[runtime]
     if checkout is not None:directories.append(Path(checkout).resolve())
-    markers={'hysteria1-cert.py':"UNIT='hexporn-hy1-cert.service'",'hysteria1-cert.sh':'hysteria1-cert.py','hysteria1-cert-build.py':"/'hy1cert'",'HYSTERIA1-CERT.txt':'ENG HYSTERIA 1 CLIENT CERTIFICATES'}
+    markers={'hysteria1-cert.py':"UNIT='hometunnel-hy1-cert.service'",'hysteria1-cert.sh':'hysteria1-cert.py','hysteria1-cert-build.py':"/'hy1cert'",'HYSTERIA1-CERT.txt':'ENG HYSTERIA 1 CLIENT CERTIFICATES'}
     for directory in set(directories):
         for name,marker in markers.items():
             path=directory/name
@@ -75,7 +75,7 @@ def retire(checkout=None,root=Path('/')):
     if (UNITS[0] in units or any('portRange' in m for m in metadata)) and not shutil.which('nft'):raise ValueError('nft is required to retire installed hopping forwarding')
     paths=list(dict.fromkeys(paths))
     if not paths and not table:return None
-    backup_root=system('/var/backups/hexporn-v6/hy1-certificate-retired')
+    backup_root=system('/var/backups/hometunnel-v6/hy1-certificate-retired')
     backup_root.mkdir(parents=True,exist_ok=True,mode=0o700);os.chmod(backup_root,0o700)
     backup=Path(tempfile.mkdtemp(prefix=datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ-'),dir=backup_root))
     os.chmod(backup,0o700)
