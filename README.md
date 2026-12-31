@@ -2,12 +2,12 @@
 
 VPS server panel for the **Home Tunnel** app (custom fork). Run as `root` on Debian 12/13 or Ubuntu 22.04/24.04/25.04/25.10. Enter a Cloudflare DNS API token to request a Let's Encrypt certificate, or leave it blank to generate a self-signed one.
 
-> **Antes de instalar:** reemplaza `TU_USUARIO` en `install-hometunnel.sh` y en el enlace de abajo por el nombre de tu cuenta de GitHub donde hiciste el fork, y `TU_CORREO@ejemplo.com` por tu correo de contacto ACME.
+> **Antes de instalar:** reemplaza `homepro-al` en `install-hometunnel.sh` y en el enlace de abajo por el nombre de tu cuenta de GitHub donde hiciste el fork, y `TU_CORREO@ejemplo.com` por tu correo de contacto ACME.
 
 ## Installation
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/TU_USUARIO/HomeTunnel-VPS/main/install-hometunnel.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/homepro-al/HomeTunnel-VPS/main/install-hometunnel.sh)
 ```
 
 If you downloaded an archive, extract it and run:

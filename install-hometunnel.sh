@@ -4,7 +4,7 @@
 # then enables all HomeTunnel-managed services for boot.
 set -euo pipefail
 
-repo_url='https://github.com/TU_USUARIO/HomeTunnel-VPS.git'
+repo_url='https://github.com/homepro-al/HomeTunnel-VPS.git'
 repo_dir=/root/HomeTunnel-VPS
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 state_dir=/etc/hometunnel-v6
