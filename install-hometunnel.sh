@@ -132,7 +132,7 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
 
 if [[ $install_icmp == 1 ]]; then
   icmp_ip="$(icmp_setup_address "$state_dir")" || die 'could not select local IPv4 for ICMP'
-  [[ "$icmp_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'ICMP requires this VPS's IPv4 address'
+  [[ "$icmp_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'ICMP requires the IPv4 address of this VPS'
   printf 'ICMP will automatically use this VPS IPv4: %s\n' "$icmp_ip"
 fi
 

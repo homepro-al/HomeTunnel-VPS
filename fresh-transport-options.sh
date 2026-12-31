@@ -6,7 +6,7 @@ detected_vps_ipv4() {
   if [[ -z $address ]]; then
     address="$(ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1 {split($4,a,"/"); print a[1]}')" || address=''
   fi
-  [[ -n $address ]] || { echo 'Could not detect this VPS's IPv4; check local network configuration.' >&2; return 1; }
+  [[ -n $address ]] || { echo 'Could not detect the IPv4 address of this VPS; check local network configuration.' >&2; return 1; }
   printf '%s' "$address"
 }
 

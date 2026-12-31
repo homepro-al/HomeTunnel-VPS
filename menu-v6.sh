@@ -216,7 +216,7 @@ openvpn_certificate_menu() {
       2) if pick_openvpn_certificate; then read -r -p 'New validity (days): ' validity; bash "$script_dir/openvpn-certificates.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_openvpn_certificate; then bash "$script_dir/openvpn-certificates.sh" revoke "$account"; pause; fi ;;
       4) bash "$script_dir/openvpn-certificates.sh" list; pause ;;
-      5) if pick_openvpn_certificate; then echo 'PRIVATE: the bundle contains the client's unique private key. Copy only to your secured Gen.'; bash "$script_dir/openvpn-certificates.sh" export "$account"; pause; fi ;;
+      5) if pick_openvpn_certificate; then echo 'PRIVATE: the bundle contains the unique private key of the client. Copy only to your secured Gen.'; bash "$script_dir/openvpn-certificates.sh" export "$account"; pause; fi ;;
       6) if pick_openvpn_certificate; then read -r -p 'Revoke, disconnect and delete this certificate account? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/openvpn-certificates.sh" delete "$account"; pause; fi ;;
       0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
     esac
@@ -425,7 +425,7 @@ setup_slipstream_later() {
   if [[ -z $primary || $primary == null || -z $slow ]]; then
     echo 'First configure the existing primary domain and SlowDNS nameserver.'; return 1
   fi
-  echo 'Use a separate Slipstream NS delegation to this VPS's DNS hostname.'
+  echo 'Use a separate Slipstream NS delegation to the DNS hostname of this VPS.'
   echo 'Setup briefly restarts the shared DNS frontend. Accounts and tunnel identities are preserved.'
   read -r -p 'Configure Slipstream now? [y/N] ' confirm || return
   [[ $confirm =~ ^[SsYy]$ ]] || return 0
