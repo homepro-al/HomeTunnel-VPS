@@ -24,7 +24,7 @@ class OptionalMenu(unittest.TestCase):
                     'primary_domain() { echo fr.example.test; }; '
                     'load_service_options() { V6_SLOWDNS_NS=ns.example.test; }; '
                     'ip() { echo "1.1.1.1 dev eth0 src 192.0.2.1"; }; '
-                    'python3() { printf "2\\tSlipstream\\tNo instalado\\n10\\tMasterDNS\\tNo instalado\\n11\\tICMP + SSH experimental\\tNo instalado\\n"; }; '
+                    'python3() { printf "2\\tSlipstream\\tNot installed\\n10\\tMasterDNS\\tNot installed\\n11\\tICMP + SSH experimental\\tNot installed\\n"; }; '
                     'bash() { printf "CALL %s\\n" "$*"; };\n' + override +
                     '\noptional_protocols_menu; echo RETURNED\n')
             script = folder / 'menu.sh'
@@ -42,7 +42,7 @@ class OptionalMenu(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('RETURNED', result.stdout)
             self.assertNotIn('CALL ', result.stdout)
-            self.assertIn('Configurar Slipstream [No instalado]', result.stdout)
+            self.assertIn('Configure Slipstream [Not installed]', result.stdout)
 
     def test_slipstream_uses_existing_primary_and_slowdns(self):
         result = self.run_menu('01\ny\n00\n')
@@ -74,7 +74,7 @@ class OptionalMenu(unittest.TestCase):
     def test_masterdns_dependency_and_existing_submenu(self):
         result = self.run_menu('2\n0\n')
         self.assertNotIn('CALL ', result.stdout)
-        self.assertIn('Primero configura Slipstream con la opción 01', result.stdout)
+        self.assertIn('First configure Slipstream with option 01', result.stdout)
         result = self.run_menu('2\n0\n', 'masterdns_menu() { echo MASTERDNS_MENU; };', installed=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('MASTERDNS_MENU', result.stdout)

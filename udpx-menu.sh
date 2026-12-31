@@ -8,41 +8,41 @@ if [[ -t 1 && "${TERM:-dumb}" != dumb ]]; then
 else C= G= Y= R= W= B= N=; fi
 
 line() { printf '%b══════════════════════════════════════════════════════════════════════%b\n' "$C" "$N"; }
-pause() { echo; read -r -p 'Presiona Enter para continuar... ' _; }
+pause() { echo; read -r -p 'Press Enter to continue... ' _; }
 status() {
   if [[ -s "$state_dir/udpx.json" ]] && systemctl is-active --quiet hometunnel-udpx.service 2>/dev/null; then
-    printf '%bINSTALADO Y ACTIVO%b' "$G" "$N"
-  elif [[ -s "$state_dir/udpx.json" ]]; then printf '%bINSTALADO, INACTIVO%b' "$Y" "$N"
-  else printf '%bNO INSTALADO%b' "$R" "$N"; fi
+    printf '%bINSTALLED & ACTIVE%b' "$G" "$N"
+  elif [[ -s "$state_dir/udpx.json" ]]; then printf '%bINSTALLED, INACTIVE%b' "$Y" "$N"
+  else printf '%bNOT INSTALLED%b' "$R" "$N"; fi
 }
 run_action() {
   local label="$1"; shift
   echo; printf '%b%s%b\n' "$B" "$label" "$N"
-  if "$@"; then printf '\n%bOperación terminada.%b\n' "$G" "$N"; else printf '\n%bLa operación falló. Revisa el mensaje anterior.%b\n' "$R" "$N"; fi
+  if "$@"; then printf '\n%bOperation completed.%b\n' "$G" "$N"; else printf '\n%bOperation failed. Check the previous message.%b\n' "$R" "$N"; fi
   pause
 }
 
 while true; do
   clear 2>/dev/null || true
   line
-  printf '                 %bUDPX · ADMINISTRADOR DE INSTALACIÓN%b\n' "$B" "$W"
-  printf '                 Estado: '; status; echo
+  printf '                 %bUDPX · INSTALLATION MANAGER%b\n' "$B" "$W"
+  printf '                 Status: '; status; echo
   line
-  printf '  %b[01]%b Instalar o actualizar UDPX\n' "$Y" "$N"
-  printf '  %b[02]%b Auditar instalación y puerto 1707\n' "$Y" "$N"
-  printf '  %b[03]%b Mostrar datos para la aplicación Gen\n' "$Y" "$N"
+  printf '  %b[01]%b Install or update UDPX\n' "$Y" "$N"
+  printf '  %b[02]%b Audit installation and port 1707\n' "$Y" "$N"
+  printf '  %b[03]%b Show details for the Gen app\n' "$Y" "$N"
   printf '  %b[04]%b Desinstalar UDPX\n' "$Y" "$N"
-  printf '  %b[00]%b Salir\n' "$Y" "$N"
+  printf '  %b[00]%b Exit\n' "$Y" "$N"
   line
-  read -r -p '  Elige una opción: ' choice || exit 0
+  read -r -p '  Choose an option: ' choice || exit 0
   case "$choice" in
-    1|01) run_action 'Instalando o actualizando UDPX…' bash "$script_dir/udpx-manage.sh" install ;;
-    2|02) run_action 'Revisando servicio, clave, backend y puerto…' bash "$script_dir/udpx-1707.sh" audit ;;
-    3|03) run_action 'Datos públicos para Gen:' bash "$script_dir/udpx-manage.sh" details ;;
+    1|01) run_action 'Installing or updating UDPX…' bash "$script_dir/udpx-manage.sh" install ;;
+    2|02) run_action 'Checking service, key, backend and port…' bash "$script_dir/udpx-1707.sh" audit ;;
+    3|03) run_action 'Public details for Gen:' bash "$script_dir/udpx-manage.sh" details ;;
     4|04)
-      read -r -p '¿Desinstalar UDPX? Se conservará la clave; si hay una reserva 1707, primero debes revertirla. [s/N] ' confirm
+      read -r -p 'Uninstall UDPX? The key will be kept; if there is a 1707 reservation, revert it first. [y/N] ' confirm
       if [[ "$confirm" == [sS] || "$confirm" == [sS][iI] ]]; then run_action 'Desinstalando UDPX…' bash "$script_dir/udpx-manage.sh" uninstall; fi ;;
     0|00) exit 0 ;;
-    *) printf '\n%bOpción no válida.%b\n' "$R" "$N"; sleep 1 ;;
+    *) printf '\n%bInvalid option.%b\n' "$R" "$N"; sleep 1 ;;
   esac
 done

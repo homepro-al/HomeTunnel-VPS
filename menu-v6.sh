@@ -28,25 +28,25 @@ read_menu_option() {
   if [[ $value =~ ^[0-9]{1,9}$ ]]; then value=$((10#$value)); fi
   printf -v "$1" '%s' "$value"
 }
-back_item() { printf '  [%b00%b] Volver\n' "$YELLOW" "$NC"; }
+back_item() { printf '  [%b00%b] Back\n' "$YELLOW" "$NC"; }
 port_row() { printf '  %b• %-12s%b %b%-22s%b %b• %-12s%b %b%s%b\n' "$WHITE" "$1" "$NC" "$GREEN" "$2" "$NC" "$WHITE" "$3" "$NC" "$GREEN" "$4" "$NC"; }
-pause() { echo; read -r -p 'Presiona Enter para continuar... ' _; }
-ask_account() { read -r -p 'Usuario: ' account; read -r -p 'Vigencia (días): ' validity; }
+pause() { echo; read -r -p 'Press Enter to continue... ' _; }
+ask_account() { read -r -p 'Usuario: ' account; read -r -p 'Validity (days): ' validity; }
 primary_domain() { jq -r '.primaryDomain' "$state_dir/routes.json"; }
 load_service_options() { [[ -r "$state_dir/service-options.env" ]] && source "$state_dir/service-options.env"; }
 load_runtime() { [[ -r "$state_dir/runtime.env" ]] && source "$state_dir/runtime.env"; export V6_CERT_FILE="${V6_CERT_FILE:-${V6_STORED_CERT_FILE:-}}" V6_KEY_FILE="${V6_KEY_FILE:-${V6_STORED_KEY_FILE:-}}"; }
 pick_account_rows() {
   local rows="$1" label="$2" choice count i
   account= identity= selected_local=
-  count="$(jq -er 'length' <<<"$rows")" || { echo 'No se pudo leer la lista de cuentas.'; return 1; }
-  ((count > 0)) || { echo "No hay cuentas de $label disponibles."; pause; return 1; }
-  menu_title "SELECCIONAR CUENTA $label"
+  count="$(jq -er 'length' <<<"$rows")" || { echo 'Could not read the account list.'; return 1; }
+  ((count > 0)) || { echo "No $label accounts available."; pause; return 1; }
+  menu_title "SELECT $label ACCOUNT"
   for ((i=0; i<count; i++)); do item "$((i+1))" "$(jq -r --argjson i "$i" '.[$i].label' <<<"$rows")"; done
   back_item
-  read_menu_option choice '  ► Selecciona una cuenta: ' || return 1
+  read_menu_option choice '  ► Select an account: ' || return 1
   [[ $choice != 0 ]] || return 1
   if [[ ! $choice =~ ^[0-9]{1,9}$ ]] || ((choice < 1 || choice > count)); then
-    echo 'Selección no válida. Regresando al menú de cuentas.'; return 1
+    echo 'Invalid selection. Returning to the accounts menu.'; return 1
   fi
   account="$(jq -r --argjson i "$((choice-1))" '.[$i].account' <<<"$rows")"
   identity="$(jq -r --argjson i "$((choice-1))" '.[$i].identity // empty' <<<"$rows")"
@@ -54,28 +54,28 @@ pick_account_rows() {
 }
 pick_account_store() {
   local rows
-  rows="$(jq -c --arg field "${2:-name}" '[.[] | {account:.[$field],label:.[$field]}]' "$1")" || { echo 'No se pudo leer la lista de cuentas.'; return 1; }
-  pick_account_rows "$rows" "${3:-Cuenta}"
+  rows="$(jq -c --arg field "${2:-name}" '[.[] | {account:.[$field],label:.[$field]}]' "$1")" || { echo 'Could not read the account list.'; return 1; }
+  pick_account_rows "$rows" "${3:-Account}"
 }
 pick_ssh_account() {
   local rows
-  rows="$(python3 "$script_dir/ssh-account-types.py" "$state_dir/ssh-users.json" | jq -c --arg kind "$1" '[.[] | select(.accountType == $kind) | {account:.name,label:(.name + " | vence " + .expiresAt)}]')" || { echo 'No se pudo leer la lista de cuentas SSH.'; return 1; }
+  rows="$(python3 "$script_dir/ssh-account-types.py" "$state_dir/ssh-users.json" | jq -c --arg kind "$1" '[.[] | select(.accountType == $kind) | {account:.name,label:(.name + " | vence " + .expiresAt)}]')" || { echo 'Could not read the SSH account list.'; return 1; }
   pick_account_rows "$rows" "$1"
 }
 pick_certificate() {
   local rows count
   if ! rows="$(bash "$script_dir/app-ssh-auth.sh" choices "$1")"; then
-    echo 'No se pudieron cargar las cuentas con certificado. Revisa el error anterior.'; pause; return 1
+    echo 'Could not load certificate accounts. Check the previous error.'; pause; return 1
   fi
-  count="$(jq -er 'if type == "array" then length else error("invalid account list") end' <<<"$rows")" || { echo 'La lista de cuentas con certificado no es válida.'; pause; return 1; }
+  count="$(jq -er 'if type == "array" then length else error("invalid account list") end' <<<"$rows")" || { echo 'Certificate account list is invalid.'; pause; return 1; }
   if ((count == 0)); then
     case "$1" in
-      renew) echo 'No hay paquetes de certificados emitidos localmente para renovar.'
-        echo 'Las autorizaciones compartidas deben renovarse en el VPS que emitió el certificado original.'
-        echo 'Si este VPS lo emitió, puede faltar su paquete privado o quizá se eliminó la cuenta.' ;;
-      gen) echo 'No hay paquetes activos de certificados emitidos localmente para exportar. Expórtalo desde el VPS emisor.' ;;
-      shared-revoke) echo 'No hay autorizaciones compartidas activas para eliminar.' ;;
-      *) echo 'No hay identidades de certificado coincidentes.' ;;
+      renew) echo 'No locally issued certificate bundles to renew.'
+        echo 'Shared authorizations must be renewed on the VPS that issued the original certificate.'
+        echo 'If this VPS issued it, its private bundle may be missing or the account may have been deleted.' ;;
+      gen) echo 'No active locally issued certificate bundles to export. Export from the issuing VPS.' ;;
+      shared-revoke) echo 'No active shared authorizations to delete.' ;;
+      *) echo 'No matching certificate identities.' ;;
     esac
     pause; return 1
   fi
@@ -84,7 +84,7 @@ pick_certificate() {
 
 
 show_dns_transport_ports() {
-  local slipstream_display='No instalado' masterdns_display='No instalado' icmp_display='No instalado'
+  local slipstream_display='Not installed' masterdns_display='Not installed' icmp_display='Not installed'
   if [[ -s "$state_dir/dns-dispatch-state.json" ]] &&
      jq -e '.phase == "active" and (.slipDomain | type == "string" and length > 0)' "$state_dir/dns-dispatch-state.json" >/dev/null 2>&1; then
     slipstream_display='53 UDP (shared)'
@@ -107,7 +107,7 @@ show_ports() {
   if [[ -z $server_ip ]]; then
     server_ip="$(hostname -I 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i !~ /^127\./) {print $i; exit}}')"
   fi
-  server_ip="${server_ip:-No detectada}"
+  server_ip="${server_ip:-Not detected}"
   os_name="$(. /etc/os-release 2>/dev/null; printf '%s %s' "${ID:-Linux}" "${VERSION_ID:-}")"
   os_name="${os_name^^}"; arch="$(uname -m)"; cores="$(nproc 2>/dev/null || echo '?')"; now="$(date -u '+%H:%M GMT')"
   ram="$(free 2>/dev/null | awk '/^Mem:/ {printf "%.1f%%", ($3/$2)*100}' || echo n/a)"
@@ -121,8 +121,8 @@ show_ports() {
   printf '              %b>>>>  HOME TUNNEL  ★  SCRIPT  <<<<%b\n' "$YELLOW" "$NC"
   line
   printf '  %b%-7s%b %-18s  %b%-6s%b %-12s  %b%-7s%b %s\n' "$WHITE" "OS:" "$NC" "$os_name" "$WHITE" "Arch:" "$NC" "$arch" "$WHITE" "Cores:" "$NC" "$cores"
-  printf '  %b%-7s%b %-18s  %b%-6s%b %-12s  %b%-7s%b %bEN LÍNEA%b\n' "$WHITE" "IP:" "$NC" "$server_ip" "$WHITE" "Hora:" "$NC" "$now" "$WHITE" "Estado:" "$NC" "$GREEN" "$NC"
-  printf '%b------------------------------ PUERTOS Y PROTOCOLOS ------------------------------%b\n' "$RED" "$NC"
+  printf '  %b%-7s%b %-18s  %b%-6s%b %-12s  %b%-7s%b %bONLINE%b\n' "$WHITE" "IP:" "$NC" "$server_ip" "$WHITE" "Time:" "$NC" "$now" "$WHITE" "Status:" "$NC" "$GREEN" "$NC"
+  printf '%b------------------------------ PORTS & PROTOCOLS ------------------------------%b\n' "$RED" "$NC"
   port_row 'SSH:' '22 , 143' 'DNSTT:' '53 UDP'
   port_row 'SSL:' '443' 'SSH WS TLS:' '443'
   port_row 'SSH Payload:' '80, 8080, 8880' 'Hysteria 2:' '443 UDP'
@@ -134,7 +134,7 @@ show_ports() {
   fi
   port_row 'UDPCustom:' '50001-65535 UDP' 'SocksIP:' "$socksip_display"
   port_row 'OpenVPN:' '1194 TCP/UDP' 'OVPN SSL:' '8433'
-  local fastdns_port='' udpx_port='' fastdns_display='No instalado' udpx_display='No instalado'
+  local fastdns_port='' udpx_port='' fastdns_display='Not installed' udpx_display='Not installed'
   if [[ -s "$state_dir/fastdns.json" ]]; then
     fastdns_port="$(jq -r '.port // empty' "$state_dir/fastdns.json")"
     [[ $fastdns_port =~ ^[0-9]+$ ]] && fastdns_display="$fastdns_port UDP"
@@ -155,41 +155,41 @@ show_ports() {
   fi
   local bhttp_label='BHTTP:'
   [[ ! -s "$state_dir/bhttp2-state.json" ]] || bhttp_label='BHTTP v1/v2:'
-  local hcr_display hcr_ntls='No instalado' hcr_tls='No instalado'
+  local hcr_display hcr_ntls='Not installed' hcr_tls='Not installed'
   if [[ -r "$state_dir/hcr.env" ]]; then
     hcr_ntls="$(source "$state_dir/hcr.env"; printf '%s NTLS' "${HCR_PORT:-8881}")"
   fi
   if [[ -r "$state_dir/hcr-tls.env" ]]; then
     hcr_tls="$(source "$state_dir/hcr-tls.env"; printf '%s TLS' "${HCR_TLS_PORT:-8444}")"
   fi
-  if [[ $hcr_ntls == 'No instalado' ]]; then
+  if [[ $hcr_ntls == 'Not installed' ]]; then
     hcr_display="$hcr_tls"
-  elif [[ $hcr_tls == 'No instalado' ]]; then
+  elif [[ $hcr_tls == 'Not installed' ]]; then
     hcr_display="$hcr_ntls"
   else
     hcr_display="$hcr_ntls / $hcr_tls"
   fi
-  port_row "$bhttp_label" "$(if [[ -r "$state_dir/bhttp.env" ]]; then source "$state_dir/bhttp.env"; ports="${BHTTP_PORTS:-$BHTTP_PORT}"; printf '%s TCP' "${ports// /, }"; else printf 'no instalado'; fi)" 'HCR:' "$hcr_display"
+  port_row "$bhttp_label" "$(if [[ -r "$state_dir/bhttp.env" ]]; then source "$state_dir/bhttp.env"; ports="${BHTTP_PORTS:-$BHTTP_PORT}"; printf '%s TCP' "${ports// /, }"; else printf 'not installed'; fi)" 'HCR:' "$hcr_display"
   show_dns_transport_ports
-  printf '%b----------------------------- RECURSOS DEL SISTEMA -----------------------------%b\n' "$RED" "$NC"
-  printf '  %bRAM usada:%b  %-15s  %bCPU usada:%b  %-13s  %bBuffer:%b  %s\n' "$WHITE" "$NC" "$ram" "$WHITE" "$NC" "$cpu" "$WHITE" "$NC" "$buffer"
+  printf '%b----------------------------- SYSTEM RESOURCES -----------------------------%b\n' "$RED" "$NC"
+  printf '  %bRAM used:%b  %-15s  %bCPU used:%b  %-13s  %bCache:%b  %s\n' "$WHITE" "$NC" "$ram" "$WHITE" "$NC" "$cpu" "$WHITE" "$NC" "$buffer"
   line
 }
 
 wireguard_menu() {
   while true; do
-    clear; menu_title 'ADMINISTRAR CUENTAS WIREGUARD'
-    item 1 'Crear cuenta WireGuard'; item 2 'Renovar cuenta WireGuard'; item 3 'Eliminar cuenta WireGuard'; item 4 'Listar cuentas WireGuard'; item 5 'Mostrar enlace WireGuard'; item 6 'Mostrar configuración de cliente WireGuard'; item 7 'Eliminar cuentas vencidas'; back_item
-    read_menu_option x '  ► Opción: ' || return
+    clear; menu_title 'MANAGE WIREGUARD ACCOUNTS'
+    item 1 'Create WireGuard account'; item 2 'Renew WireGuard account'; item 3 'Delete WireGuard account'; item 4 'List WireGuard accounts'; item 5 'Show WireGuard link'; item 6 'Show WireGuard client configuration'; item 7 'Delete accounts vencidas'; back_item
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
       1) ask_account; bash "$script_dir/wireguard-accounts.sh" create "$account" "$validity"; pause ;;
-      2) if pick_account_store "$state_dir/wireguard-users.json" name WireGuard; then read -r -p 'Vigencia (días): ' validity; bash "$script_dir/wireguard-accounts.sh" renew "$account" "$validity"; pause; fi ;;
+      2) if pick_account_store "$state_dir/wireguard-users.json" name WireGuard; then read -r -p 'Validity (days): ' validity; bash "$script_dir/wireguard-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/wireguard-users.json" name WireGuard; then bash "$script_dir/wireguard-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/wireguard-accounts.sh" list; pause ;;
       5) if pick_account_store "$state_dir/wireguard-users.json" name WireGuard; then bash "$script_dir/wireguard-accounts.sh" link "$account"; pause; fi ;;
       6) if pick_account_store "$state_dir/wireguard-users.json" name WireGuard; then bash "$script_dir/wireguard-accounts.sh" config "$account"; pause; fi ;;
       7) bash "$script_dir/wireguard-accounts.sh" cleanup; pause ;;
-      0) return ;; *) echo 'Opción no válida.'; sleep 1 ;;
+      0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
 }
@@ -202,91 +202,91 @@ pick_openvpn_certificate() {
 
 openvpn_certificate_menu() {
   while true; do
-    clear; menu_title 'CUENTAS OPENVPN CON CERTIFICADO'
-    item 1 'Crear certificado único para dispositivo'
-    item 2 'Renovar certificado'
-    item 3 'Revocar certificado y sus sesiones activas'
-    item 4 'Listar cuentas con certificado'
-    item 5 'Exportar paquete privado de certificado para Gen'
-    item 6 'Eliminar cuenta con certificado'
+    clear; menu_title 'OPENVPN CERTIFICATE ACCOUNTS'
+    item 1 'Create unique device certificate'
+    item 2 'Renew certificate'
+    item 3 'Revoke certificate and its active sessions'
+    item 4 'List certificate accounts'
+    item 5 'Export private certificate bundle for Gen'
+    item 6 'Delete certificate account'
     back_item
-    read_menu_option x '  ► Opción: ' || return
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) read -r -p 'Nombre del dispositivo/cuenta: ' account; read -r -p 'Vigencia (días): ' validity; bash "$script_dir/openvpn-certificates.sh" create "$account" "$validity"; pause ;;
-      2) if pick_openvpn_certificate; then read -r -p 'Nueva vigencia (días): ' validity; bash "$script_dir/openvpn-certificates.sh" renew "$account" "$validity"; pause; fi ;;
+      1) read -r -p 'Device/account name: ' account; read -r -p 'Validity (days): ' validity; bash "$script_dir/openvpn-certificates.sh" create "$account" "$validity"; pause ;;
+      2) if pick_openvpn_certificate; then read -r -p 'New validity (days): ' validity; bash "$script_dir/openvpn-certificates.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_openvpn_certificate; then bash "$script_dir/openvpn-certificates.sh" revoke "$account"; pause; fi ;;
       4) bash "$script_dir/openvpn-certificates.sh" list; pause ;;
-      5) if pick_openvpn_certificate; then echo 'PRIVADO: el paquete incluye la clave privada única del cliente. Cópialo solo a tu Gen protegido.'; bash "$script_dir/openvpn-certificates.sh" export "$account"; pause; fi ;;
-      6) if pick_openvpn_certificate; then read -r -p '¿Revocar, desconectar y eliminar esta cuenta con certificado? [s/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/openvpn-certificates.sh" delete "$account"; pause; fi ;;
-      0) return ;; *) echo 'Opción no válida.'; sleep 1 ;;
+      5) if pick_openvpn_certificate; then echo 'PRIVATE: the bundle contains the client's unique private key. Copy only to your secured Gen.'; bash "$script_dir/openvpn-certificates.sh" export "$account"; pause; fi ;;
+      6) if pick_openvpn_certificate; then read -r -p 'Revoke, disconnect and delete this certificate account? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/openvpn-certificates.sh" delete "$account"; pause; fi ;;
+      0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
 }
 
 openvpn_menu() {
   while true; do
-    clear; menu_title 'ADMINISTRAR CUENTAS OPENVPN'
-    item 1 'Crear cuenta OpenVPN'; item 2 'Renovar cuenta OpenVPN'; item 3 'Restablecer contraseña OpenVPN'; item 4 'Eliminar cuenta OpenVPN'; item 5 'Listar cuentas OpenVPN'; item 6 'Mostrar datos del generador'; item 7 'Mostrar perfil .ovpn genérico'; item 8 'Eliminar cuentas OpenVPN vencidas'; item 9 'Crear/actualizar perfil FastDNS con certificado'; item 10 'Mostrar datos de UDPx para Gen'; item 11 'Administrar cuentas con certificado OpenVPN'; item 12 'Crear perfil .ovpn especial UDPX'; back_item
-    read_menu_option x '  ► Opción: ' || return
+    clear; menu_title 'MANAGE OPENVPN ACCOUNTS'
+    item 1 'Create OpenVPN account'; item 2 'Renew OpenVPN account'; item 3 'Reset OpenVPN password'; item 4 'Delete OpenVPN account'; item 5 'List OpenVPN accounts'; item 6 'Show generator details'; item 7 'Show generic .ovpn profile'; item 8 'Delete expired OpenVPN accounts'; item 9 'Create/update FastDNS profile with certificate'; item 10 'Show UDPx details for Gen'; item 11 'Manage OpenVPN certificate accounts'; item 12 'Create special UDPX .ovpn profile'; back_item
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
       1) ask_account; V6_DOMAIN="$(primary_domain)" bash "$script_dir/openvpn-accounts.sh" create "$account" "$validity"; pause ;;
-      2) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then read -r -p 'Vigencia en días: ' validity; bash "$script_dir/openvpn-accounts.sh" renew "$account" "$validity"; pause; fi ;;
+      2) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then read -r -p 'Validity in days: ' validity; bash "$script_dir/openvpn-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then bash "$script_dir/openvpn-accounts.sh" reset-password "$account"; pause; fi ;;
       4) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then bash "$script_dir/openvpn-accounts.sh" delete "$account"; pause; fi ;;
       5) bash "$script_dir/openvpn-accounts.sh" list; pause ;;
       6) bash "$script_dir/openvpn-accounts.sh" generator; pause ;;
-      7) cat /etc/openvpn/client-template.ovpn 2>/dev/null || echo 'OpenVPN no está instalado.'; pause ;;
+      7) cat /etc/openvpn/client-template.ovpn 2>/dev/null || echo 'OpenVPN is not installed.'; pause ;;
       8) bash "$script_dir/openvpn-accounts.sh" cleanup; pause ;;
-      9) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then read -r -p 'Vigencia del perfil FastDNS en días: ' validity; bash "$script_dir/openvpn-accounts.sh" fastdns-profile "$account" "$validity"; pause; fi ;;
+      9) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then read -r -p 'FastDNS profile validity in days: ' validity; bash "$script_dir/openvpn-accounts.sh" fastdns-profile "$account" "$validity"; pause; fi ;;
       10) bash "$script_dir/udpx-manage.sh" details; pause ;;
       11) openvpn_certificate_menu ;;
-      12) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then read -r -p "HWID del dispositivo [${account}-device-1]: " hwid; hwid="${hwid:-${account}-device-1}"; bash "$script_dir/udpx-manage.sh" profile "$account" "$hwid"; pause; fi ;;
-      0) return ;; *) echo 'Opción no válida.'; sleep 1 ;;
+      12) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then read -r -p "Device HWID [${account}-device-1]: " hwid; hwid="${hwid:-${account}-device-1}"; bash "$script_dir/udpx-manage.sh" profile "$account" "$hwid"; pause; fi ;;
+      0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
 }
 
 hysteria1_menu() {
   while true; do
-    clear; menu_title 'ADMINISTRAR CUENTAS HYSTERIA 1'
-    item 1 'Crear cuenta Hysteria 1'
-    item 2 'Renovar cuenta Hysteria 1'
-    item 3 'Eliminar cuenta Hysteria 1'
-    item 4 'Listar cuentas Hysteria 1'
-    item 5 'Editar velocidades de Hysteria 1'
+    clear; menu_title 'MANAGE HYSTERIA 1 ACCOUNTS'
+    item 1 'Create Hysteria 1 account'
+    item 2 'Renew Hysteria 1 account'
+    item 3 'Delete Hysteria 1 account'
+    item 4 'List Hysteria 1 accounts'
+    item 5 'Edit Hysteria 1 speeds'
     back_item
-    read_menu_option x '  ► Opción: ' || return
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) ask_account; load_service_options; read -r -p 'Contraseña (Enter para generar una): ' password; V6_DOMAIN="$(primary_domain)" bash "$script_dir/hysteria1-accounts.sh" create "$account" "$validity" "${password:-$(openssl rand -hex 12)}"; unset password; pause ;;
-      2) if pick_account_store "$state_dir/hysteria1-users.json" name 'Hysteria 1'; then read -r -p 'Vigencia (días): ' validity; bash "$script_dir/hysteria1-accounts.sh" renew "$account" "$validity"; pause; fi ;;
+      1) ask_account; load_service_options; read -r -p 'Password (Enter to generate one): ' password; V6_DOMAIN="$(primary_domain)" bash "$script_dir/hysteria1-accounts.sh" create "$account" "$validity" "${password:-$(openssl rand -hex 12)}"; unset password; pause ;;
+      2) if pick_account_store "$state_dir/hysteria1-users.json" name 'Hysteria 1'; then read -r -p 'Validity (days): ' validity; bash "$script_dir/hysteria1-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/hysteria1-users.json" name 'Hysteria 1'; then bash "$script_dir/hysteria1-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/hysteria1-accounts.sh" list; pause ;;
-      5) read -r -p 'Subida en Mbps: ' up; read -r -p 'Descarga en Mbps: ' down; bash "$script_dir/hysteria1-accounts.sh" speed "$up" "$down"; pause ;;
+      5) read -r -p 'Upload Mbps: ' up; read -r -p 'Download Mbps: ' down; bash "$script_dir/hysteria1-accounts.sh" speed "$up" "$down"; pause ;;
       0) return ;;
-      *) echo 'Opción no válida.'; sleep 1 ;;
+      *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
 }
 
 hysteria2_menu() {
   while true; do
-    clear; menu_title 'ADMINISTRAR CUENTAS HYSTERIA 2'
-    item 1 'Crear cuenta Hysteria 2'; item 2 'Renovar cuenta Hysteria 2'; item 3 'Eliminar cuenta Hysteria 2'; item 4 'Listar cuentas Hysteria 2'; item 5 'Mostrar enlace Hysteria 2'; back_item
-    read_menu_option x '  ► Opción: ' || return
+    clear; menu_title 'MANAGE HYSTERIA 2 ACCOUNTS'
+    item 1 'Create Hysteria 2 account'; item 2 'Renew Hysteria 2 account'; item 3 'Delete Hysteria 2 account'; item 4 'List Hysteria 2 accounts'; item 5 'Show Hysteria 2 link'; back_item
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
       1) ask_account; load_service_options; V6_DOMAIN="$(primary_domain)" bash "$script_dir/hysteria2-accounts.sh" create "$account" "$validity"; pause ;;
-      2) if pick_account_store "$state_dir/hysteria2-users.json" name 'Hysteria 2'; then read -r -p 'Vigencia (días): ' validity; bash "$script_dir/hysteria2-accounts.sh" renew "$account" "$validity"; pause; fi ;;
+      2) if pick_account_store "$state_dir/hysteria2-users.json" name 'Hysteria 2'; then read -r -p 'Validity (days): ' validity; bash "$script_dir/hysteria2-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/hysteria2-users.json" name 'Hysteria 2'; then bash "$script_dir/hysteria2-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/hysteria2-accounts.sh" list; pause ;;
       5) if pick_account_store "$state_dir/hysteria2-users.json" name 'Hysteria 2'; then bash "$script_dir/hysteria2-accounts.sh" uri "$account"; pause; fi ;;
-      0) return ;; *) echo 'Opción no válida.'; sleep 1 ;;
+      0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
 }
 
 settings_menu() {
   clear
-  menu_title 'CONFIGURACIÓN DE DOMINIO Y OFUSCACIÓN'
+  menu_title 'DOMAIN & OBFUSCATION SETTINGS'
   echo
   bash "$script_dir/service-options-v6.sh"
   pause
@@ -295,38 +295,38 @@ settings_menu() {
 zivpn_menu() {
   while true; do
     clear
-    menu_title 'ADMINISTRAR CUENTAS ZIVPN'
-    item 1 'Crear cuenta'
-    item 2 'Renovar cuenta'
-    item 3 'Eliminar cuenta'
-    item 4 'Listar cuentas'
+    menu_title 'MANAGE ZIVPN ACCOUNTS'
+    item 1 'Create account'
+    item 2 'Renew account'
+    item 3 'Delete account'
+    item 4 'List accounts'
     back_item
-    read_menu_option x '  ► Opción: ' || return
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) read -r -p 'Contraseña / usuario: ' account; read -r -p 'Vigencia (días): ' validity; V6_DOMAIN="$(primary_domain)" bash "$script_dir/zivpn-accounts.sh" create "$account" "$validity"; pause ;;
-      2) if pick_account_store "$state_dir/zivpn-users.json" password ZiVPN; then read -r -p 'Vigencia (días): ' validity; V6_DOMAIN="$(primary_domain)" bash "$script_dir/zivpn-accounts.sh" renew "$account" "$validity"; pause; fi ;;
+      1) read -r -p 'Password / username: ' account; read -r -p 'Validity (days): ' validity; V6_DOMAIN="$(primary_domain)" bash "$script_dir/zivpn-accounts.sh" create "$account" "$validity"; pause ;;
+      2) if pick_account_store "$state_dir/zivpn-users.json" password ZiVPN; then read -r -p 'Validity (days): ' validity; V6_DOMAIN="$(primary_domain)" bash "$script_dir/zivpn-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/zivpn-users.json" password ZiVPN; then bash "$script_dir/zivpn-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/zivpn-accounts.sh" list; pause ;;
       0) return ;;
-      *) echo 'Opción no válida.'; sleep 1 ;;
+      *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
 }
 utilities_menu() {
   while true; do
-    clear; menu_title 'UTILIDADES DEL SISTEMA'
-    item 1 'Estado de BBR'; item 2 'Activar BBR nativo del kernel'; item 3 'Comprobar región de Netflix / streaming'; back_item
-    read_menu_option x '  ► Opción: ' || return
-    case "$x" in 1) bash "$script_dir/utilities-v6.sh" status; pause;; 2) bash "$script_dir/utilities-v6.sh" enable-bbr; pause;; 3) bash "$script_dir/utilities-v6.sh" netflix; pause;; 0) return;; *) printf '%bOpción no válida.%b\n' "$RED" "$NC"; sleep 1;; esac
+    clear; menu_title 'SYSTEM UTILITIES'
+    item 1 'BBR status'; item 2 'Enable native kernel BBR'; item 3 'Check Netflix / streaming region'; back_item
+    read_menu_option x '  ► Option: ' || return
+    case "$x" in 1) bash "$script_dir/utilities-v6.sh" status; pause;; 2) bash "$script_dir/utilities-v6.sh" enable-bbr; pause;; 3) bash "$script_dir/utilities-v6.sh" netflix; pause;; 0) return;; *) printf '%bInvalid option.%b\n' "$RED" "$NC"; sleep 1;; esac
   done
 }
 maintenance_menu() {
   while true; do
-    clear; menu_title 'CONTROL DE SERVICIOS'
-    item 1 'Reiniciar servicios SSH'; item 2 'Reiniciar servicios UDP'; item 3 'Reiniciar servicios OpenVPN'; item 4 'Reiniciar WireGuard'; item 5 'Reiniciar todos los servicios HomeTunnel'; item 6 'Crear respaldo del estado administrado'; item 7 'Eliminar cuentas administradas vencidas'; item 8 'Ver registros de protocolos'; item 9 'Iniciar servicio'; item 10 'Detener servicio'; item 11 'Estado de servicios'; item 12 'Instalar / administrar UDPx'; back_item
-    read_menu_option x '  ► Opción: ' || return
+    clear; menu_title 'SERVICE CONTROL'
+    item 1 'Restart SSH services'; item 2 'Restart UDP services'; item 3 'Restart OpenVPN services'; item 4 'Restart WireGuard'; item 5 'Restart all HomeTunnel services'; item 6 'Create backup of managed state'; item 7 'Delete expired managed accounts'; item 8 'View protocol logs'; item 9 'Start service'; item 10 'Stop service'; item 11 'Service status'; item 12 'Install / manage UDPx'; back_item
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) bash "$script_dir/maintenance-v6.sh" restart ssh; pause;; 2) bash "$script_dir/maintenance-v6.sh" restart udp; pause;; 3) bash "$script_dir/maintenance-v6.sh" restart openvpn; pause;; 4) bash "$script_dir/maintenance-v6.sh" restart wireguard; pause;; 5) read -r -p '¿Reiniciar todos los servicios administrados? [s/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" restart all; pause;; 6) bash "$script_dir/maintenance-v6.sh" backup; pause;; 7) read -r -p '¿Eliminar las cuentas administradas vencidas? [s/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" cleanup; pause;; 8) protocol_logs_menu;; 9) service_state_menu start;; 10) service_state_menu stop;; 11) service_state_menu status;; 12) bash "$script_dir/udpx-menu.sh"; pause;; 0) return;; *) printf '%bOpción no válida.%b\n' "$RED" "$NC"; sleep 1;;
+      1) bash "$script_dir/maintenance-v6.sh" restart ssh; pause;; 2) bash "$script_dir/maintenance-v6.sh" restart udp; pause;; 3) bash "$script_dir/maintenance-v6.sh" restart openvpn; pause;; 4) bash "$script_dir/maintenance-v6.sh" restart wireguard; pause;; 5) read -r -p 'Restart all managed services? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" restart all; pause;; 6) bash "$script_dir/maintenance-v6.sh" backup; pause;; 7) read -r -p 'Delete expired managed accounts? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" cleanup; pause;; 8) protocol_logs_menu;; 9) service_state_menu start;; 10) service_state_menu stop;; 11) service_state_menu status;; 12) bash "$script_dir/udpx-menu.sh"; pause;; 0) return;; *) printf '%bInvalid option.%b\n' "$RED" "$NC"; sleep 1;;
     esac
   done
 }
@@ -334,23 +334,23 @@ maintenance_menu() {
 service_state_menu() {
   local action="$1" selected group rows number label status
   while true; do
-    clear; menu_title "${action^^} SERVICIOS"
+    clear; menu_title "${action^^} SERVICES"
     if rows="$(python3 "$script_dir/service-control.py" menu-status)"; then
       while IFS=$'\t' read -r number label status; do
         [[ $number =~ ^[1-9]$ ]] && item "$number" "$label [$status]"
       done <<< "$rows"
     else
-      item 1 'Hysteria 1 [Desconocido]'; item 2 'Slipstream [Desconocido]'; item 3 'ZiVPN [Desconocido]'; item 4 'UDP Custom [Desconocido]'
-      item 5 'Solo BHTTP v1 [Desconocido]'; item 6 'Solo BHTTP v2 [Desconocido]'; item 7 'BHTTP v1/v2 y frontend compartido [Desconocido]'
-      item 8 'FAST DNS [Desconocido]'; item 9 'UDPx [Desconocido]'; item 10 'MasterDNS [Desconocido]'; item 11 'ICMP + SSH experimental [Desconocido]'
+      item 1 'Hysteria 1 [Unknown]'; item 2 'Slipstream [Unknown]'; item 3 'ZiVPN [Unknown]'; item 4 'UDP Custom [Unknown]'
+      item 5 'Solo BHTTP v1 [Unknown]'; item 6 'Solo BHTTP v2 [Unknown]'; item 7 'BHTTP v1/v2 y frontend compartido [Unknown]'
+      item 8 'FAST DNS [Unknown]'; item 9 'UDPx [Unknown]'; item 10 'MasterDNS [Unknown]'; item 11 'ICMP + SSH experimental [Unknown]'
     fi
     back_item
-    read_menu_option selected '  ► Selecciona un servicio: ' || return
+    read_menu_option selected '  ► Select a service: ' || return
     case "$selected" in
       1) group=hysteria1;; 2) group=slipstream;; 3) group=zivpn;; 4) group=udpcustom;;
-      5) group=bhttp1;; 6) group=bhttp2;; 7) group=bhttp;; 8) group=fastdns;; 9) group=udpx;; 10) group=masterdns;; 11) group=icmp;; 0) return;; *) echo 'Opción no válida.'; continue;;
+      5) group=bhttp1;; 6) group=bhttp2;; 7) group=bhttp;; 8) group=fastdns;; 9) group=udpx;; 10) group=masterdns;; 11) group=icmp;; 0) return;; *) echo 'Invalid option.'; continue;;
     esac
-    if [[ $action == stop ]]; then echo 'Al detenerlo se desconectará este protocolo. Las cuentas y la configuración se conservarán.'; fi
+    if [[ $action == stop ]]; then echo 'Stopping this will disconnect the protocol. Accounts and configuration are preserved.'; fi
     python3 "$script_dir/service-control.py" "$action" "$group"
     pause
   done
@@ -358,31 +358,31 @@ service_state_menu() {
 
 protocol_logs_menu() {
   while true; do
-    clear; menu_title 'REGISTROS DE PROTOCOLOS (ÚLTIMAS 100 LÍNEAS)'
-    item 1 'Puente SSH'; item 2 'Transportes OpenVPN'; item 3 'Hysteria 1'; item 4 'Hysteria 2'; item 5 'WireGuard'; item 6 'ZiVPN'; item 7 'SlowDNS'; item 8 'UDP Custom / BadVPN'; item 9 'SocksIP UDP'; item 10 'HCR NTLS / TLS'; item 11 'BHTTP'; item 12 'Xray'; item 13 'FAST DNS'; item 14 'UDPx'; item 15 'MasterDNS'; item 16 'ICMP + SSH'; back_item
-    read_menu_option x '  ► Opción: ' || return
+    clear; menu_title 'PROTOCOL LOGS (LAST 100 LINES)'
+    item 1 'SSH bridge'; item 2 'OpenVPN transports'; item 3 'Hysteria 1'; item 4 'Hysteria 2'; item 5 'WireGuard'; item 6 'ZiVPN'; item 7 'SlowDNS'; item 8 'UDP Custom / BadVPN'; item 9 'SocksIP UDP'; item 10 'HCR NTLS / TLS'; item 11 'BHTTP'; item 12 'Xray'; item 13 'FAST DNS'; item 14 'UDPx'; item 15 'MasterDNS'; item 16 'ICMP + SSH'; back_item
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) bash "$script_dir/maintenance-v6.sh" logs ssh; pause;; 2) bash "$script_dir/maintenance-v6.sh" logs openvpn; pause;; 3) bash "$script_dir/maintenance-v6.sh" logs hysteria1; pause;; 4) bash "$script_dir/maintenance-v6.sh" logs hysteria2; pause;; 5) bash "$script_dir/maintenance-v6.sh" logs wireguard; pause;; 6) bash "$script_dir/maintenance-v6.sh" logs zivpn; pause;; 7) bash "$script_dir/maintenance-v6.sh" logs slowdns; pause;; 8) bash "$script_dir/maintenance-v6.sh" logs udpcustom; pause;; 9) bash "$script_dir/maintenance-v6.sh" logs socksip; pause;; 10) bash "$script_dir/maintenance-v6.sh" logs hcr; pause;; 11) bash "$script_dir/maintenance-v6.sh" logs bhttp; pause;; 12) bash "$script_dir/maintenance-v6.sh" logs xray; pause;; 13) bash "$script_dir/maintenance-v6.sh" logs fastdns; pause;; 14) bash "$script_dir/maintenance-v6.sh" logs udpx; pause;; 15) bash "$script_dir/maintenance-v6.sh" logs masterdns; pause;; 16) bash "$script_dir/maintenance-v6.sh" logs icmp; pause;; 0) return;; *) printf '%bOpción no válida.%b\n' "$RED" "$NC"; sleep 1;;
+      1) bash "$script_dir/maintenance-v6.sh" logs ssh; pause;; 2) bash "$script_dir/maintenance-v6.sh" logs openvpn; pause;; 3) bash "$script_dir/maintenance-v6.sh" logs hysteria1; pause;; 4) bash "$script_dir/maintenance-v6.sh" logs hysteria2; pause;; 5) bash "$script_dir/maintenance-v6.sh" logs wireguard; pause;; 6) bash "$script_dir/maintenance-v6.sh" logs zivpn; pause;; 7) bash "$script_dir/maintenance-v6.sh" logs slowdns; pause;; 8) bash "$script_dir/maintenance-v6.sh" logs udpcustom; pause;; 9) bash "$script_dir/maintenance-v6.sh" logs socksip; pause;; 10) bash "$script_dir/maintenance-v6.sh" logs hcr; pause;; 11) bash "$script_dir/maintenance-v6.sh" logs bhttp; pause;; 12) bash "$script_dir/maintenance-v6.sh" logs xray; pause;; 13) bash "$script_dir/maintenance-v6.sh" logs fastdns; pause;; 14) bash "$script_dir/maintenance-v6.sh" logs udpx; pause;; 15) bash "$script_dir/maintenance-v6.sh" logs masterdns; pause;; 16) bash "$script_dir/maintenance-v6.sh" logs icmp; pause;; 0) return;; *) printf '%bInvalid option.%b\n' "$RED" "$NC"; sleep 1;;
     esac
   done
 }
 
 ssh_menu() {
   while true; do
-    clear; menu_title 'ADMINISTRAR CUENTAS SSH'; item 1 'Crear cuenta SSH'; item 2 'Renovar cuenta SSH'; item 3 'Eliminar cuenta SSH'; item 4 'Listar cuentas SSH'; item 5 'Cuentas con certificado de la app'; back_item
-    read_menu_option x '  ► Opción: ' || return
-    case "$x" in 1) ask_account; bash "$script_dir/ssh-accounts.sh" create "$account" "$validity"; pause;; 2) if pick_ssh_account password; then read -r -p 'Vigencia (días): ' validity; bash "$script_dir/ssh-accounts.sh" renew "$account" "$validity"; pause; fi;; 3) if pick_ssh_account password; then bash "$script_dir/ssh-accounts.sh" delete "$account"; pause; fi;; 4) bash "$script_dir/ssh-accounts.sh" list; pause;; 5) app_cert_menu;; 0) return;; *) echo 'Opción no válida.'; sleep 1;; esac
+    clear; menu_title 'MANAGE SSH ACCOUNTS'; item 1 'Create SSH account'; item 2 'Renew SSH account'; item 3 'Delete SSH account'; item 4 'List SSH accounts'; item 5 'App certificate accounts'; back_item
+    read_menu_option x '  ► Option: ' || return
+    case "$x" in 1) ask_account; bash "$script_dir/ssh-accounts.sh" create "$account" "$validity"; pause;; 2) if pick_ssh_account password; then read -r -p 'Validity (days): ' validity; bash "$script_dir/ssh-accounts.sh" renew "$account" "$validity"; pause; fi;; 3) if pick_ssh_account password; then bash "$script_dir/ssh-accounts.sh" delete "$account"; pause; fi;; 4) bash "$script_dir/ssh-accounts.sh" list; pause;; 5) app_cert_menu;; 0) return;; *) echo 'Invalid option.'; sleep 1;; esac
   done
 }
 
 app_cert_menu() {
   while true; do
-    clear; menu_title 'CUENTAS CON CERTIFICADO DE LA APP'
-    item 1 'Crear cuenta con certificado'; item 2 'Renovar cuenta con certificado'; item 3 'Revocar cuenta con certificado'; item 4 'Listar cuentas con certificado'; item 5 'Exportar certificado para Gen'; item 6 'Mostrar detalles de conexión del certificado'; item 7 'Exportar autorización compartida para otro VPS'; item 8 'Pegar JSON de autorización compartida'; item 9 'Revocar una identidad de certificado compartida'; item 10 'Eliminar cuenta con certificado y todas sus identidades'; item 11 'Mostrar datos del proxy de este VPS (JSON público)'; item 12 'Guardar datos del proxy (pegar JSON público)'; back_item
-    read_menu_option x '  ► Opción: ' || return
+    clear; menu_title 'APP CERTIFICATE ACCOUNTS'
+    item 1 'Create certificate account'; item 2 'Renew certificate account'; item 3 'Revoke certificate account'; item 4 'List certificate accounts'; item 5 'Export certificate for Gen'; item 6 'Show certificate connection details'; item 7 'Export shared authorization for another VPS'; item 8 'Paste shared authorization JSON'; item 9 'Revoke a shared certificate identity'; item 10 'Delete certificate account and all its identities'; item 11 'Show this VPS proxy details (public JSON)'; item 12 'Save proxy details (paste public JSON)'; back_item
+    read_menu_option x '  ► Option: ' || return
     case "$x" in
       1) ask_account; bash "$script_dir/certificate-accounts.sh" create "$account" "$validity"; pause ;;
-      2) if pick_certificate renew; then read -r -p 'Vigencia (días): ' validity; bash "$script_dir/certificate-accounts.sh" renew "$account" "$validity"; pause; fi ;;
+      2) if pick_certificate renew; then read -r -p 'Validity (days): ' validity; bash "$script_dir/certificate-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_certificate revoke; then bash "$script_dir/app-ssh-auth.sh" revoke "$account" certificate-account --identity "$identity"; pause; fi ;;
       4) bash "$script_dir/app-ssh-auth.sh" bundle-list; pause ;;
       5) if pick_certificate gen; then bash "$script_dir/app-ssh-auth.sh" bundle-export "$account"; pause; fi ;;
@@ -390,10 +390,10 @@ app_cert_menu() {
       7) if pick_certificate share; then bash "$script_dir/app-ssh-auth.sh" shared-export "$account" --identity "$identity"; pause; fi ;;
       8) bash "$script_dir/app-ssh-auth.sh" shared-import --paste; pause ;;
       9) if pick_certificate shared-revoke; then bash "$script_dir/app-ssh-auth.sh" revoke "$account" certificate-account --identity "$identity"; pause; fi ;;
-      10) if pick_ssh_account certificate; then read -r -p '¿Eliminar esta cuenta con certificado y TODAS sus identidades en este VPS? [s/N] ' confirm; [[ $confirm =~ ^[Ss]$ ]] && bash "$script_dir/ssh-accounts.sh" delete-certificate "$account"; pause; fi ;;
+      10) if pick_ssh_account certificate; then read -r -p 'Delete this certificate account and ALL its identities on this VPS? [y/N] ' confirm; [[ $confirm =~ ^[Ss]$ ]] && bash "$script_dir/ssh-accounts.sh" delete-certificate "$account"; pause; fi ;;
       11) bash "$script_dir/app-ssh-auth.sh" proxy-export; pause ;;
       12) bash "$script_dir/app-ssh-auth.sh" proxy-save; pause ;;
-      0) return ;; *) echo 'Opción no válida.'; sleep 1 ;;
+      0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
 }
@@ -401,43 +401,43 @@ app_cert_menu() {
 masterdns_menu() {
   local action zone confirm
   while true; do
-    clear; menu_title 'MASTERDNS (CUENTAS SSH EXISTENTES)'
-    item 1 'Configurar dominio dedicado de MasterDNS'; item 2 'Exportar datos privados para Gen'
-    item 3 'Auditar MasterDNS y túneles DNS existentes'; back_item
-    read_menu_option action '  ► Opción: ' || return
+    clear; menu_title 'MASTERDNS (EXISTING SSH ACCOUNTS)'
+    item 1 'Configure dedicated MasterDNS domain'; item 2 'Export private details for Gen'
+    item 3 'Audit MasterDNS and existing DNS tunnels'; back_item
+    read_menu_option action '  ► Option: ' || return
     case "$action" in
-      1) read -r -p 'Dominio dedicado de MasterDNS: ' zone
-         echo 'Agrega una ruta al despachador; el frontend se reinicia brevemente. Se conservan las cuentas y las identidades de túnel.'
-         read -r -p '¿Aplicar ahora? [s/N] ' confirm
+      1) read -r -p 'Dedicated MasterDNS domain: ' zone
+         echo 'Adds a route to the dispatcher; the frontend restarts briefly. Accounts and tunnel identities are preserved.'
+         read -r -p 'Apply now? [y/N] ' confirm
          [[ $confirm =~ ^[SsYy]$ ]] && bash "$script_dir/masterdns-manage.sh" install --domain "$zone"; pause ;;
       2) bash "$script_dir/masterdns-manage.sh" export; pause ;;
       3) bash "$script_dir/masterdns-manage.sh" audit; pause ;;
-      0) return ;; *) echo 'Opción no válida.' ;;
+      0) return ;; *) echo 'Invalid option.' ;;
     esac
   done
 }
 
 setup_slipstream_later() {
   local primary slow confirm
-  primary="$(primary_domain)" || { echo 'No se pudo leer el dominio principal instalado.'; return 1; }
+  primary="$(primary_domain)" || { echo 'Could not read the installed primary domain.'; return 1; }
   load_service_options || true
   slow="${V6_SLOWDNS_NS:-}"
   if [[ -z $primary || $primary == null || -z $slow ]]; then
-    echo 'Primero configura el dominio principal existente y el nameserver de SlowDNS.'; return 1
+    echo 'First configure the existing primary domain and SlowDNS nameserver.'; return 1
   fi
-  echo 'Usa una delegación NS independiente de Slipstream hacia el hostname DNS de este VPS.'
-  echo 'La configuración reinicia brevemente el frontend DNS compartido. Se conservan las cuentas y las identidades de túnel.'
-  read -r -p '¿Configurar Slipstream ahora? [s/N] ' confirm || return
+  echo 'Use a separate Slipstream NS delegation to this VPS's DNS hostname.'
+  echo 'Setup briefly restarts the shared DNS frontend. Accounts and tunnel identities are preserved.'
+  read -r -p 'Configure Slipstream now? [y/N] ' confirm || return
   [[ $confirm =~ ^[SsYy]$ ]] || return 0
   bash "$script_dir/offer-slipstream.sh" "$primary" "$slow" ''
 }
 
 setup_icmp_later() {
   local address confirm
-  address="$(icmp_setup_address "$state_dir")" || { echo 'No se pudo determinar la IPv4 para ICMP; no se realizó la configuración.'; return 1; }
-  echo "ICMP usará automáticamente esta IPv4 del VPS: $address"
-  echo 'ICMP usa las cuentas SSH existentes. No requiere dominio ni puerto TCP/UDP público.'
-  read -r -p '¿Configurar ICMP + SSH ahora? [s/N] ' confirm || return
+  address="$(icmp_setup_address "$state_dir")" || { echo 'Could not determine IPv4 for ICMP; no setup performed.'; return 1; }
+  echo "ICMP will automatically use this VPS IPv4: $address"
+  echo 'ICMP uses existing SSH accounts. No domain or public TCP/UDP port required.'
+  read -r -p 'Configure ICMP + SSH now? [y/N] ' confirm || return
   [[ $confirm =~ ^[SsYy]$ ]] || return 0
   bash "$script_dir/icmp-manage.sh" install --listen "$address"
 }
@@ -445,9 +445,9 @@ setup_icmp_later() {
 optional_protocols_menu() {
   local action rows number label status slip_status master_status icmp_status
   while true; do
-    slip_status=Desconocido; master_status=Desconocido; icmp_status=Desconocido
-    [[ -e "$state_dir/masterdns.json" ]] || master_status="No instalado"
-    [[ -e "$state_dir/icmp.json" ]] || icmp_status="No instalado"
+    slip_status=Unknown; master_status=Unknown; icmp_status=Unknown
+    [[ -e "$state_dir/masterdns.json" ]] || master_status="Not installed"
+    [[ -e "$state_dir/icmp.json" ]] || icmp_status="Not installed"
     if rows="$(python3 "$script_dir/service-control.py" menu-status)"; then
       while IFS=$'\t' read -r number label status; do
         case "$label" in
@@ -457,23 +457,23 @@ optional_protocols_menu() {
         esac
       done <<< "$rows"
     fi
-    clear; menu_title 'CONFIGURACIÓN DE PROTOCOLOS OPCIONALES'
-    item 1 "Configurar Slipstream [$slip_status]"
-    item 2 "Configurar MasterDNS / datos para Gen [$master_status]"
-    item 3 "Configurar ICMP + SSH [$icmp_status]"
-    item 4 'Mostrar certificado público / datos de Slipstream para Gen'
-    item 5 'Mostrar datos de ICMP para Gen'
-    echo '  ¿Ya está instalado? Usa Control de servicios para iniciarlo o detenerlo.'
+    clear; menu_title 'OPTIONAL PROTOCOL SETTINGS'
+    item 1 "Configure Slipstream [$slip_status]"
+    item 2 "Configure MasterDNS / details for Gen [$master_status]"
+    item 3 "Configure ICMP + SSH [$icmp_status]"
+    item 4 'Show public certificate / Slipstream details for Gen'
+    item 5 'Show ICMP details for Gen'
+    echo '  Already installed? Use Service control to start or stop it.'
     back_item
-    read_menu_option action '  ► Opción: ' || return
+    read_menu_option action '  ► Option: ' || return
     case "$action" in
       1) setup_slipstream_later; pause ;;
       2) if [[ -s "$state_dir/dns-dispatch-state.json" ]]; then masterdns_menu
-         else echo 'Primero configura Slipstream con la opción 01; MasterDNS necesita su despachador compartido.'; pause; fi ;;
+         else echo 'First configure Slipstream with option 01; MasterDNS needs its shared dispatcher.'; pause; fi ;;
       3) setup_icmp_later; pause ;;
       4) bash "$script_dir/dns-dispatch.sh" export; pause ;;
       5) bash "$script_dir/icmp-manage.sh" export; pause ;;
-      0) return ;; *) echo 'Opción no válida.' ;;
+      0) return ;; *) echo 'Invalid option.' ;;
     esac
   done
 }
@@ -482,18 +482,18 @@ home_tunnel_app_summary() {
   local ip
   load_service_options
   ip="$(curl -fsSL --max-time 3 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}')"
-  menu_title 'DATOS PARA LA APP HOME TUNNEL'
-  printf '  %bIP del servidor:%b    %s\n' "$BOLD" "$NC" "$ip"
-  printf '  %bSSH:%b                %s:22  (cuentas: menú 01)\n' "$BOLD" "$NC" "$ip"
+  menu_title 'HOME TUNNEL APP DETAILS'
+  printf '  %bServer IP:%b    %s\n' "$BOLD" "$NC" "$ip"
+  printf '  %bSSH:%b                %s:22  (accounts: menu 01)\n' "$BOLD" "$NC" "$ip"
   printf '  %bDNSTT / SlowDNS:%b    UDP 53 -> SSH 22\n' "$BOLD" "$NC"
-  printf '  %bZiVPN / ZIUDP:%b      %s:5667  (cuentas: menú 06)\n' "$BOLD" "$NC" "$ip"
-  printf '  %bContraseña ZiVPN:%b   %s\n' "$BOLD" "$NC" "${V6_ZIVPN_PASSWORD:-}"
-  printf '  %bOfuscación ZiVPN:%b   %s\n' "$BOLD" "$NC" "${V6_ZIVPN_OBFS:-}"
-  printf '  %bHysteria 2:%b         UDP 443  (menú 03)\n' "$BOLD" "$NC"
+  printf '  %bZiVPN / ZIUDP:%b      %s:5667  (accounts: menu 06)\n' "$BOLD" "$NC" "$ip"
+  printf '  %bZiVPN password:%b   %s\n' "$BOLD" "$NC" "${V6_ZIVPN_PASSWORD:-}"
+  printf '  %bZiVPN obfuscation:%b   %s\n' "$BOLD" "$NC" "${V6_ZIVPN_OBFS:-}"
+  printf '  %bHysteria 2:%b         UDP 443  (menu 03)\n' "$BOLD" "$NC"
   printf '  %bOpenVPN:%b            UDP 1194 (%s)\n' "$BOLD" "$NC" "$state_dir"
-  printf '  %bXray:%b               TCP 443 VLESS Reality (menú 07)\n' "$BOLD" "$NC"
+  printf '  %bXray:%b               TCP 443 VLESS Reality (menu 07)\n' "$BOLD" "$NC"
   echo
-  echo 'Copia estos valores solo desde tu terminal segura; son credenciales.'
+  echo 'Copy these values only from your secure terminal; they are credentials.'
 }
 
 while true; do
@@ -501,24 +501,24 @@ while true; do
   clear
   show_ports
   echo
-  item 1 'Administrar cuentas SSH (SSH / SlowDNS / UDP Custom / SocksIP)'
-  item 2 'Administrar cuentas Hysteria 1 (UDP)'
-  item 3 'Administrar cuentas Hysteria 2 (UDP)'
-  item 4 'Administrar cuentas WireGuard (UDP)'
-  item 5 'Administrar cuentas OpenVPN (OpenVPN3)'
-  item 6 'Administrar cuentas ZiVPN (UDP)'
-  item 7 'Administrar cuentas Xray (VLESS / VMess / Trojan / Shadowsocks)'
-  item 8 'Ver conexiones activas'
-  item 9 'Control de servicios (iniciar / detener / reiniciar)'
-  item 10 'Crear respaldo de HomeTunnel'
-  item 11 'Utilidades del sistema (BBR / Netflix)'
-  item 12 'Configuración avanzada (dominio / ofuscación)'
-  item 13 'Reiniciar servidor'
-  item 14 'Configurar protocolos opcionales (Slipstream / MasterDNS / ICMP)'
-  item 15 'Datos para la app Home Tunnel (resumen de conexión)'
-  printf '  [%b00%b] %bSalir%b\n' "$RED" "$NC" "$BOLD" "$NC"
+  item 1 'Manage SSH accounts (SSH / SlowDNS / UDP Custom / SocksIP)'
+  item 2 'Manage Hysteria 1 accounts (UDP)'
+  item 3 'Manage Hysteria 2 accounts (UDP)'
+  item 4 'Manage WireGuard accounts (UDP)'
+  item 5 'Manage OpenVPN accounts (OpenVPN3)'
+  item 6 'Manage ZiVPN accounts (UDP)'
+  item 7 'Manage Xray accounts (VLESS / VMess / Trojan / Shadowsocks)'
+  item 8 'View active connections'
+  item 9 'Service control (start / stop / restart)'
+  item 10 'Create HomeTunnel backup'
+  item 11 'System utilities (BBR / Netflix)'
+  item 12 'Advanced settings (domain / obfuscation)'
+  item 13 'Reboot server'
+  item 14 'Configure optional protocols (Slipstream / MasterDNS / ICMP)'
+  item 15 'Home Tunnel app details (connection summary)'
+  printf '  [%b00%b] %bExit%b\n' "$RED" "$NC" "$BOLD" "$NC"
   echo
-  read_menu_option choice '  ► Selecciona una opción: ' || exit 0
+  read_menu_option choice '  ► Select an option: ' || exit 0
   case "$choice" in
     1) ssh_menu ;;
     2) hysteria1_menu ;;
@@ -532,10 +532,10 @@ while true; do
     10) bash "$script_dir/maintenance-v6.sh" backup; pause ;;
     11) utilities_menu ;;
     12) settings_menu ;;
-    13) read -r -p '¿Reiniciar el servidor ahora? [s/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && reboot ;;
+    13) read -r -p 'Reboot the server now? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && reboot ;;
     14) optional_protocols_menu ;;
     15) home_tunnel_app_summary; pause ;;
     0) exit 0 ;;
-    *) echo 'Opción no válida.'; sleep 1 ;;
+    *) echo 'Invalid option.'; sleep 1 ;;
   esac
 done

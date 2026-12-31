@@ -4,12 +4,12 @@
 # then enables all HomeTunnel-managed services for boot.
 set -euo pipefail
 
-repo_url='https://github.com/homepro-al/HomeTunnel-VPS.git'
+repo_url='https://github.com/TU_USUARIO/HomeTunnel-VPS.git'
 repo_dir=/root/HomeTunnel-VPS
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 state_dir=/etc/hometunnel-v6
 
-die() { printf 'Instalador de HomeTunnel: %s\n' "$*" >&2; exit 1; }
+die() { printf 'HomeTunnel installer: %s\n' "$*" >&2; exit 1; }
 note() { printf '\n==> %s\n' "$*"; }
 valid_host() { [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]]; }
 valid_token() { [[ "$1" =~ ^[A-Za-z0-9._-]{12,128}$ ]]; }
@@ -28,36 +28,36 @@ ask() {
   printf '%s' "${value:-$2}"
 }
 
-[[ $EUID -eq 0 ]] || die 'ejecuta como root'
+[[ $EUID -eq 0 ]] || die 'run as root'
 
-[[ -r /etc/os-release ]] || die 'no se pudo identificar el sistema operativo'
+[[ -r /etc/os-release ]] || die 'could not identify the operating system'
 # shellcheck disable=SC1091
 source /etc/os-release
 case "${ID:-}:${VERSION_ID:-}" in
   debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:25.04|ubuntu:25.10) ;;
-  *) die 'los sistemas compatibles son Debian 12/13 y Ubuntu 22.04/24.04/25.04/25.10' ;;
+  *) die 'supported systems are Debian 12/13 and Ubuntu 22.04/24.04/25.04/25.10' ;;
 esac
 
 # The one-line raw GitHub invocation runs a copy without the companion files.
 # Bootstrap the complete, reviewable repository before doing any installation.
 if [[ ! -f "$script_dir/install-v6.sh" ]]; then
-  command -v apt-get >/dev/null || die 'se requiere apt-get'
-  note 'Descargando el repositorio de HomeTunnel'
+  command -v apt-get >/dev/null || die 'apt-get is required'
+  note 'Downloading the HomeTunnel repository'
   apt-get -o APT::Update::Error-Mode=any update
   DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl git
   if [[ -d "$repo_dir/.git" ]]; then
-    [[ "$(git -C "$repo_dir" remote get-url origin)" == "$repo_url" ]] || die "el origen del repositorio no coincide con $repo_url"
+    [[ "$(git -C "$repo_dir" remote get-url origin)" == "$repo_url" ]] || die "the repository origin does not match $repo_url"
     git -C "$repo_dir" pull --ff-only origin main
   elif [[ -e "$repo_dir" ]]; then
-    die "$repo_dir ya existe, pero no es un repositorio Git de HomeTunnel"
+    die "$repo_dir already exists, but is not a HomeTunnel Git repository"
   else
     git clone --depth 1 "$repo_url" "$repo_dir"
   fi
   exec bash "$repo_dir/install-hometunnel.sh" --from-repository
 fi
 
-note 'Configuración de HomeTunnel para un servidor nuevo'
-printf 'Se recomienda Cloudflare DNS-01 para obtener un certificado de confianza pública. Deja el token vacío para usar un certificado autofirmado.\n\n'
+note 'HomeTunnel setup for a new server'
+printf 'Cloudflare DNS-01 is recommended to obtain a publicly trusted certificate. Leave the token blank to use a self-signed certificate.\n\n'
 # A retry after an interrupted fresh installation must preserve generated UDP
 # credentials when the corresponding prompt is left blank.
 if [[ -r "$state_dir/service-options.env" ]]; then
@@ -66,19 +66,19 @@ if [[ -r "$state_dir/service-options.env" ]]; then
 fi
 previous_zivpn_password="${V6_ZIVPN_PASSWORD:-}"
 previous_hy2_password="${V6_HYSTERIA2_OBFS:-}"
-domain="$(ask 'Dominio principal' '')"
-valid_host "$domain" || die 'el dominio principal no es válido'
+domain="$(ask 'Primary domain' '')"
+valid_host "$domain" || die 'primary domain is invalid'
 email="${HOMETUNNEL_LETSENCRYPT_EMAIL:-TU_CORREO@ejemplo.com}"
-read -r -s -p 'Token de la API DNS de Cloudflare (vacío para autofirmado): ' cf_token
+read -r -s -p 'Cloudflare DNS API token (blank for self-signed): ' cf_token
 printf '\n'
 if [[ -n $cf_token ]]; then
-  valid_token "$cf_token" || die 'el token de la API de Cloudflare no es válido'
+  valid_token "$cf_token" || die 'Cloudflare API token is invalid'
   [[ "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]] ||
-    die 'define HOMETUNNEL_LETSENCRYPT_EMAIL con tu correo de contacto ACME para Cloudflare DNS-01'
+    die 'set HOMETUNNEL_LETSENCRYPT_EMAIL to your ACME contact email for Cloudflare DNS-01'
 fi
 
-slowdns_ns="$(ask 'Nameserver de SlowDNS' "ns-$domain")"
-valid_host "$slowdns_ns" || die 'el nameserver de SlowDNS no es válido'
+slowdns_ns="$(ask 'SlowDNS nameserver' "ns-$domain")"
+valid_host "$slowdns_ns" || die 'SlowDNS nameserver is invalid'
 # Optional DNS/ICMP transports use the same tested explicit managers as live VPS
 # setup. DNSTT (and its VayDNS UDP/DoT compatibility) is always installed.
 source "$script_dir/fresh-transport-options.sh"
@@ -91,37 +91,37 @@ slipstream_default="${V6_SLIPSTREAM_DOMAIN:-slip-$domain}"
 if [[ -s "$state_dir/dns-dispatch-state.json" ]]; then
   slipstream_default="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["slipDomain"])' "$state_dir/dns-dispatch-state.json")"
 fi
-slipstream_ns="$(ask 'Nameserver de Slipstream (independiente de SlowDNS)' "$slipstream_default")"
-valid_host "$slipstream_ns" || die 'el nameserver de Slipstream no es válido'
-[[ "$slipstream_ns" != "$slowdns_ns" && "$slipstream_ns" != *."$slowdns_ns" && "$slowdns_ns" != *."$slipstream_ns" ]] || die 'los dominios de Slipstream y SlowDNS no deben traslaparse'
+slipstream_ns="$(ask 'Slipstream nameserver (independent of SlowDNS)' "$slipstream_default")"
+valid_host "$slipstream_ns" || die 'Slipstream nameserver is invalid'
+[[ "$slipstream_ns" != "$slowdns_ns" && "$slipstream_ns" != *."$slowdns_ns" && "$slowdns_ns" != *."$slipstream_ns" ]] || die 'Slipstream and SlowDNS domains must not overlap'
 fi
 if [[ $install_masterdns == 1 ]]; then
   masterdns_default="${V6_MASTERDNS_DOMAIN:-master-$domain}"
   if [[ -s "$state_dir/masterdns.json" ]]; then
     masterdns_default="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["domain"])' "$state_dir/masterdns.json")"
   fi
-  masterdns_ns="$(ask 'Nameserver de MasterDNS (dominio delegado independiente)' "$masterdns_default")"
-  valid_host "$masterdns_ns" && [[ ${#masterdns_ns} -le 100 ]] || die 'el nameserver de MasterDNS no es válido'
+  masterdns_ns="$(ask 'MasterDNS nameserver (separate delegated domain)' "$masterdns_default")"
+  valid_host "$masterdns_ns" && [[ ${#masterdns_ns} -le 100 ]] || die 'MasterDNS nameserver is invalid'
   for existing_dns in "$slowdns_ns" "$slipstream_ns"; do
-    [[ "$masterdns_ns" != "$existing_dns" && "$masterdns_ns" != *."$existing_dns" && "$existing_dns" != *."$masterdns_ns" ]] || die 'el dominio de MasterDNS no debe traslaparse con SlowDNS o Slipstream'
+    [[ "$masterdns_ns" != "$existing_dns" && "$masterdns_ns" != *."$existing_dns" && "$existing_dns" != *."$masterdns_ns" ]] || die 'MasterDNS domain must not overlap with SlowDNS or Slipstream'
   done
 fi
-shared_obfs="$(ask 'Ofuscación compartida de Hysteria 1 / ZiVPN' "${V6_HYSTERIA1_OBFS:-hometunnel-9d4a7f21}")"
-[[ "$shared_obfs" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die 'la ofuscación no es válida'
-read -r -p 'Contraseña de ZiVPN / Hysteria 1 (visible al escribir; vacía = generar de forma segura): ' zivpn_password
+shared_obfs="$(ask 'Shared obfuscation for Hysteria 1 / ZiVPN' "${V6_HYSTERIA1_OBFS:-hometunnel-9d4a7f21}")"
+[[ "$shared_obfs" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die 'obfuscation is invalid'
+read -r -p 'ZiVPN / Hysteria 1 password (visible while typing; blank = generate securely): ' zivpn_password
 if [[ -z "$zivpn_password" ]]; then zivpn_password="${previous_zivpn_password:-$(random_token)}"; fi
-valid_zivpn_password "$zivpn_password" || die 'la contraseña de ZiVPN debe tener 1–64 letras, números, punto, guion bajo o guion'
-read -r -s -p 'Contraseña Salamander de Hysteria 2 (vacía = generar de forma segura): ' hy2_password; printf '\n'
+valid_zivpn_password "$zivpn_password" || die 'ZiVPN password must be 1–64 letters, numbers, dot, underscore or hyphen'
+read -r -s -p 'Hysteria 2 Salamander password (blank = generate securely): ' hy2_password; printf '\n'
 if [[ -z "$hy2_password" ]]; then hy2_password="${previous_hy2_password:-$(random_token)}"; fi
-valid_token "$hy2_password" || die 'la contraseña de Hysteria 2 debe tener 12–128 letras, números, punto, guion bajo o guion'
-enable_bbr="$(ask '¿Activar BBR nativo del kernel si está disponible? (sí/no)' 'sí')"
+valid_token "$hy2_password" || die 'Hysteria 2 password must be 12–128 letters, numbers, dot, underscore or hyphen'
+enable_bbr="$(ask 'Enable native kernel BBR if available? (yes/no)' 'yes')"
 case "${enable_bbr,,}" in
   s|si|sí|y|yes) enable_bbr=yes ;;
   n|no) enable_bbr=no ;;
-  *) die 'responde sí o no para BBR' ;;
+  *) die 'answer yes or no for BBR' ;;
 esac
 
-note 'Instalando dependencias del sistema'
+note 'Installing system dependencies'
 apt-get -o APT::Update::Error-Mode=any update
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
   ca-certificates curl wget git jq openssl unzip tar \
@@ -131,21 +131,21 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y \
   certbot python3-certbot-dns-cloudflare
 
 if [[ $install_icmp == 1 ]]; then
-  icmp_ip="$(icmp_setup_address "$state_dir")" || die 'no se pudo seleccionar la IPv4 local para ICMP'
-  [[ "$icmp_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'ICMP requiere la IPv4 de este VPS'
-  printf 'ICMP usará automáticamente esta IPv4 del VPS: %s\n' "$icmp_ip"
+  icmp_ip="$(icmp_setup_address "$state_dir")" || die 'could not select local IPv4 for ICMP'
+  [[ "$icmp_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'ICMP requires this VPS's IPv4 address'
+  printf 'ICMP will automatically use this VPS IPv4: %s\n' "$icmp_ip"
 fi
 
 download_release_asset() {
   local owner="$1" repo="$2" tag="$3" asset="$4" digest="$5" destination="$6" actual
   curl -fL --retry 3 -o "$destination" "https://github.com/$owner/$repo/releases/download/$tag/$asset"
   actual="$(sha256sum "$destination" | awk '{print $1}')"
-  [[ "$actual" == "$digest" ]] || die "falló la verificación SHA-256 de $asset"
+  [[ "$actual" == "$digest" ]] || die "SHA-256 verification failed for $asset"
 }
 
 install_hysteria2() {
   command -v hysteria >/dev/null 2>&1 && return
-  note 'Instalando la versión verificada de Hysteria 2'
+  note 'Installing verified Hysteria 2 release'
   local temp; temp="$(mktemp -d)"
   download_release_asset apernet hysteria app/v2.14.1 hysteria-linux-amd64 \
     365d2ad2c8c3c5318930ed85f9ed2c204154af4159da327d44253f66fc200115 "$temp/hysteria"
@@ -156,7 +156,7 @@ install_hysteria2() {
 
 install_singbox() {
   command -v sing-box >/dev/null 2>&1 && return
-  note 'Instalando la versión verificada de sing-box'
+  note 'Installing verified sing-box release'
   local temp; temp="$(mktemp -d)"
   download_release_asset SagerNet sing-box v1.14.11 sing-box_1.14.11_linux_amd64.deb \
     804509e76b4c4b5fe75cf17c016a2f9849233f0482811e86a99097be678653e6 "$temp/sing-box.deb"
@@ -169,7 +169,7 @@ install_hysteria2
 install_singbox
 
 if [[ "$enable_bbr" == yes ]]; then
-  note 'Configurando BBR si el kernel en ejecución lo admite'
+  note 'Configuring BBR if supported by the running kernel'
   if sysctl net.ipv4.tcp_available_congestion_control | grep -qw bbr; then
     cat >/etc/sysctl.d/99-hometunnel-bbr.conf <<'EOF'
 net.core.default_qdisc=fq
@@ -177,11 +177,11 @@ net.ipv4.tcp_congestion_control=bbr
 EOF
     sysctl -q -p /etc/sysctl.d/99-hometunnel-bbr.conf
   else
-    printf 'BBR no está disponible en este kernel; se continuará sin activarlo.\n' >&2
+    printf 'BBR is not available on this kernel; continuing without enabling it.\n' >&2
   fi
 fi
 
-note 'Configurando el certificado TLS del dominio principal'
+note 'Configuring TLS certificate for the primary domain'
 systemctl stop nginx haproxy 2>/dev/null || true
 cert_file="/etc/letsencrypt/live/$domain/fullchain.pem"
 key_file="/etc/letsencrypt/live/$domain/privkey.pem"
@@ -205,15 +205,15 @@ elif [[ ! -s $cert_file || ! -s $key_file ]]; then
       -subj "/CN=$domain" -addext "subjectAltName=DNS:$domain" \
       -keyout "$key_file" -out "$cert_file"
   fi
-  printf 'Certificado TLS autofirmado en %s. Los clientes deben confiar en él explícitamente.\n' "$cert_file"
+  printf 'Self-signed TLS certificate at %s. Clients must explicitly trust it.\n' "$cert_file"
 fi
-[[ -s "$cert_file" && -s "$key_file" ]] || die 'la emisión del certificado no generó los archivos esperados'
+[[ -s "$cert_file" && -s "$key_file" ]] || die 'certificate issuance did not produce the expected files'
 
 export V6_DOMAIN="$domain" V6_CERT_FILE="$cert_file" V6_KEY_FILE="$key_file"
 export V6_HYSTERIA1_OBFS="$shared_obfs" V6_HYSTERIA2_OBFS="$hy2_password"
 export V6_ZIVPN_OBFS="$shared_obfs" V6_ZIVPN_PASSWORD="$zivpn_password"
 
-note 'Configurando los servicios principales de HomeTunnel'
+note 'Configuring core HomeTunnel services'
 bash "$script_dir/install-v6.sh"
 {
   printf 'V6_SLOWDNS_NS=%q\n' "$slowdns_ns"
@@ -235,7 +235,7 @@ bash "$script_dir/validate-v6.sh"
 bash "$script_dir/stage-services.sh"
 V6_CONFIRM_TEST_VPS=YES V6_ALLOW_ACTIVE_V6=YES V6_FRESH_INSTALL=YES bash "$script_dir/activate-test-vps.sh"
 
-note 'Configurando OpenVPN, WireGuard, servicios UDP e Hysteria'
+note 'Configuring OpenVPN, WireGuard, UDP and Hysteria services'
 bash "$script_dir/install-remaining-services.sh"
 # Hysteria 1 deliberately requires the ordered UDP routing unit.  Start that
 # prerequisite immediately after staging it, before creating the first H1
@@ -246,7 +246,7 @@ if [[ -e "$state_dir/openvpn-certificate-service.json" ]]; then
   # Its services may have been started but not enabled before a reboot.
   openvpn_units=(hometunnel-openvpn-udp.service hometunnel-openvpn-tcp.service hometunnel-openvpn-certificates.timer)
   for unit in "${openvpn_units[@]}"; do
-  [[ ! -e "$state_dir/stopped-services/$unit" ]] || die "el operador detuvo el requisito de OpenVPN $unit"
+  [[ ! -e "$state_dir/stopped-services/$unit" ]] || die "operator declined the OpenVPN prerequisite $unit"
   done
   systemctl enable --now "${openvpn_units[@]}"
   bash "$script_dir/openvpn-certificates.sh" audit
@@ -262,7 +262,7 @@ bash "$script_dir/hysteria1-accounts.sh" speed 1000 1000
 if ! jq -e --arg name "$zivpn_password" '.[] | select(.name == $name)' "$state_dir/hysteria1-users.json" >/dev/null; then
   bash "$script_dir/hysteria1-accounts.sh" create "$zivpn_password" 365 "$zivpn_password"
 else
-  echo 'La cuenta inicial de Hysteria 1 ya existe; se conservará.'
+  echo 'The initial Hysteria 1 account already exists; it will be kept.'
 fi
 bash "$script_dir/hysteria2-install.sh"
 if ! jq -e 'length > 0' "$state_dir/hysteria2-users.json" >/dev/null; then
@@ -278,20 +278,20 @@ if [[ ${V6_INSTALL_HCR_TLS:-1} == 1 ]]; then bash "$script_dir/hcr-tls-install.s
 
 # Use the same dedicated backend verified by repeated app reconnects.
 # Preserve an already selected backend when resuming an interrupted install.
-note 'Configurando el backend dedicado de la puerta de enlace SSH'
+note 'Configuring the dedicated SSH gateway backend'
 if [[ ! -s "$state_dir/ssh-capacity.env" ]]; then
   bash "$script_dir/apply-ssh-capacity-fix.sh"
 fi
 systemctl enable --now hometunnel-v6-ssh-backend.service
 
-note 'Habilitando los puertos compartidos BHTTP v1/v2 y los transportes opcionales seleccionados'
+note 'Enabling shared BHTTP v1/v2 ports and selected optional transports'
 bash "$script_dir/offer-bhttp2.sh"
 fresh_transport_apply
 
-note 'Instalando los transportes Xray VLESS, VMess y Trojan'
+note 'Installing Xray VLESS, VMess and Trojan transports'
 bash "$script_dir/xray-install.sh"
 
-note 'Habilitando todos los servicios HomeTunnel instalados para este arranque y los siguientes'
+note 'Enabling all installed HomeTunnel services for this boot and subsequent boots'
 bash "$script_dir/refresh-menu-v6.sh"
 if [[ $cert_file == /etc/letsencrypt/live/* ]]; then
   systemctl enable --now certbot.timer
@@ -299,7 +299,7 @@ fi
 # UDP Custom may create legacy catch-all NAT rules when its backend starts.
 # Retire them only after all native replacements and backends are running,
 # and install the same ordered cleanup for subsequent boots.
-note 'Eliminando reglas UDP heredadas en conflicto después de iniciar los servicios'
+note 'Removing conflicting legacy UDP rules after starting services'
 bash "$script_dir/apply-legacy-udp-fix.sh"
 bash "$script_dir/fastdns-manage.sh" install
 bash "$script_dir/udpx-manage.sh" install
@@ -320,10 +320,10 @@ required_units+=' hometunnel-xray hometunnel-xray-cleanup.timer'
 for unit in $required_units; do
   if ! systemctl is-active --quiet "$unit" || ! systemctl is-enabled --quiet "$unit"; then failed_units+=("$unit"); fi
 done
-[[ ${#failed_units[@]} -eq 0 ]] || die "no se pudieron iniciar estos servicios: ${failed_units[*]}"
+[[ ${#failed_units[@]} -eq 0 ]] || die "could not start these services: ${failed_units[*]}"
 
-printf '\nInstalación de HomeTunnel terminada. Menú: hometunnel-v6-menu\n'
-printf 'Dominio principal: %s\nNS de SlowDNS: %s (DNSTT / VayDNS UDP y DoT)\n' "$domain" "$slowdns_ns"
+printf '\nHomeTunnel installation complete. Menu: hometunnel-v6-menu\n'
+printf 'Primary domain: %s\nNS de SlowDNS: %s (DNSTT / VayDNS UDP y DoT)\n' "$domain" "$slowdns_ns"
 [[ $install_slipstream != 1 ]] || printf 'NS de Slipstream: %s\n' "$slipstream_ns"
 [[ $install_masterdns != 1 ]] || printf 'NS de MasterDNS: %s\n' "$masterdns_ns"
 [[ $install_icmp != 1 ]] || printf 'ICMP + SSH: %s\n' "$icmp_ip"

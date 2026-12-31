@@ -4,8 +4,8 @@
 set -euo pipefail
 state_dir="${V6_STATE_DIR:-/etc/hometunnel-v6}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-die() { echo "Mantenimiento de HomeTunnel: $*" >&2; exit 1; }
-[[ $EUID -eq 0 ]] || die 'ejecuta como root'
+die() { echo "HomeTunnel maintenance: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die 'run as root'
 
 monitor() {
   echo '═══ ACTIVE HOMETUNNEL CONNECTIONS ═══'
@@ -13,7 +13,7 @@ monitor() {
   ss -Hntup 2>/dev/null | awk '$5 !~ /127\.0\.0\.1|\[::1\]/ {print}' || true
   echo
   echo 'Pares WireGuard:'
-  wg show 2>/dev/null || echo 'WireGuard no está instalado ni activo.'
+  wg show 2>/dev/null || echo 'WireGuard is not installed or active.'
 }
 restart() {
   case "${1:-}" in
@@ -37,11 +37,11 @@ restart() {
   for unit in $units; do
     [[ $unit != hometunnel-bhttp-alt.socket ]] || continue
     if [[ $unit == hometunnel-bhttp ]]; then
-      if systemctl cat "$unit" >/dev/null 2>&1; then bash "$script_dir/restart-bhttp.sh" || echo 'Falló el reinicio de BHTTP.' >&2; fi
+      if systemctl cat "$unit" >/dev/null 2>&1; then bash "$script_dir/restart-bhttp.sh" || echo 'BHTTP restart failed.' >&2; fi
       continue
     fi
-    systemctl cat "$unit" >/dev/null 2>&1 || { printf '%-45s no instalado\n' "$unit"; continue; }
-    systemctl try-restart "$unit" || printf '%-45s falló el reinicio\n' "$unit"
+    systemctl cat "$unit" >/dev/null 2>&1 || { printf '%-45s not installed\n' "$unit"; continue; }
+    systemctl try-restart "$unit" || printf '%-45s restart failed\n' "$unit"
   done
 }
 backup() {
@@ -49,7 +49,7 @@ backup() {
   local stamp out partial path
   local -a paths=(etc/hometunnel-v6 etc/ssh etc/systemd/system)
   for path in "${paths[@]}"; do
-    [[ -d "/$path" ]] || { printf 'Falta el directorio requerido para el respaldo: /%s\n' "$path" >&2; return 1; }
+    [[ -d "/$path" ]] || { printf 'Required backup directory is missing: /%s\n' "$path" >&2; return 1; }
   done
   for path in etc/slowdns etc/hometunnel-app-auth etc/hysteria1 etc/hysteria2 etc/zivpn \
               etc/openvpn etc/wireguard etc/haproxy etc/nginx etc/letsencrypt \
@@ -62,10 +62,10 @@ backup() {
   if ! tar -czf "$partial" -C / -- "${paths[@]}" ||
      ! tar -tzf "$partial" >/dev/null || ! mv -- "$partial" "$out"; then
     rm -f -- "$partial"
-    printf 'Falló el respaldo. Revisa los errores anteriores.\n' >&2
+    printf 'Backup failed. Check the previous errors.\n' >&2
     return 1
   fi
-  printf 'Respaldo creado: %s\n' "$out"
+  printf 'Backup created: %s\n' "$out"
 }
 cleanup_json() {
   local file="$1" key="$2" script="$3" today value
@@ -83,7 +83,7 @@ cleanup() {
   cleanup_json "$state_dir/hysteria2-users.json" name hysteria2-accounts.sh
   cleanup_json "$state_dir/zivpn-users.json" password zivpn-accounts.sh
   cleanup_json "$state_dir/openvpn-users.json" name openvpn-accounts.sh
-  echo 'Se limpiaron las cuentas administradas por HomeTunnel vencidas donde corresponde.'
+  echo 'Expired HomeTunnel-managed accounts were cleaned up where applicable.'
 }
 logs() {
   local unit item

@@ -200,7 +200,7 @@ class UdpxServer:
                 ee = server_eph_priv.exchange(x25519.X25519PublicKey.from_public_bytes(client_eph_pub))
                 ss = self.server_priv.exchange(x25519.X25519PublicKey.from_public_bytes(client_static_pub))
             except Exception as e:
-                logging.warning("Clave X25519 de cliente no válida desde %s: %s", client_addr, e)
+                logging.warning("Invalid client X25519 key from %s: %s", client_addr, e)
                 return
             shared = sha256(ee + ss)
             c2s_key = sha256(shared + b"udpa-c2s")
@@ -273,7 +273,7 @@ class UdpxServer:
                 continue
 
             if is_decoy_packet(data):
-                logging.debug("Se ignoró un paquete señuelo de %s:%d (%d bytes)", client_addr[0], client_addr[1], n)
+                logging.debug("Ignored decoy packet from %s:%d (%d bytes)", client_addr[0], client_addr[1], n)
 
     def _on_upstream_read(self, up_sock: socket.socket, client_addr: Tuple[str, int]) -> None:
         sess = self.sessions.get(client_addr)
@@ -299,7 +299,7 @@ class UdpxServer:
         now = time.monotonic()
         expired = [addr for addr, s in self.sessions.items() if now - s.last_seen > self.idle_timeout]
         for addr in expired:
-            logging.info("Sesión inactiva vencida %s:%d", addr[0], addr[1])
+            logging.info("Idle session expired %s:%d", addr[0], addr[1])
             self._close_session(addr)
 
     def run(self) -> None:
@@ -330,16 +330,16 @@ class UdpxServer:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Servidor independiente del protocolo UDPX/UDPA")
-    parser.add_argument("--listen", default="0.0.0.0", help="Dirección IP UDP de escucha (predeterminada: 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=1707, help="Puerto UDP de escucha (predeterminado: 1707)")
-    parser.add_argument("--upstream-host", default="127.0.0.1", help="Host UDP de OpenVPN de destino (predeterminado: 127.0.0.1)")
-    parser.add_argument("--upstream-port", type=int, default=1706, help="Puerto UDP de OpenVPN de destino (predeterminado: 1706)")
-    parser.add_argument("--key-file", default="/root/udpx/udpx_server_key.json", help="Archivo JSON persistente de clave X25519")
-    parser.add_argument("--private-key-b64", default=None, help="Clave privada X25519 opcional de 32 bytes en Base64")
-    parser.add_argument("--echo", action="store_true", help="Devolver al cliente los paquetes descifrados (modo de prueba)")
-    parser.add_argument("--idle-timeout", type=float, default=180.0, help="Tiempo de espera de inactividad en segundos")
-    parser.add_argument("--print-pubkey", action="store_true", help="Mostrar la clave pública y salir")
+    parser = argparse.ArgumentParser(description="Standalone UDPX/UDPA protocol server")
+    parser.add_argument("--listen", default="0.0.0.0", help="UDP listen IP address (default: 0.0.0.0)")
+    parser.add_argument("--port", type=int, default=1707, help="UDP listen port (default: 1707)")
+    parser.add_argument("--upstream-host", default="127.0.0.1", help="Target OpenVPN UDP host (default: 127.0.0.1)")
+    parser.add_argument("--upstream-port", type=int, default=1706, help="Target OpenVPN UDP port (default: 1706)")
+    parser.add_argument("--key-file", default="/root/udpx/udpx_server_key.json", help="Persistent X25519 key JSON file")
+    parser.add_argument("--private-key-b64", default=None, help="Optional 32-byte Base64 X25519 private key")
+    parser.add_argument("--echo", action="store_true", help="Return decrypted packets to the client (test mode)")
+    parser.add_argument("--idle-timeout", type=float, default=180.0, help="Idle timeout in seconds")
+    parser.add_argument("--print-pubkey", action="store_true", help="Print the public key and exit")
     args = parser.parse_args()
 
     logging.basicConfig(
@@ -369,7 +369,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _stop)
 
     mode_desc = "ECHO" if args.echo else f"{args.upstream_host}:{args.upstream_port}"
-    logging.info("Servidor UDPX/UDPA escuchando en %s:%d -> %s", args.listen, args.port, mode_desc)
+    logging.info("UDPX/UDPA server listening on %s:%d -> %s", args.listen, args.port, mode_desc)
     logging.info("# udpa-port=%d", args.port)
     logging.info("# udpa-server-public-key=%s", pub_b64)
 

@@ -45,16 +45,16 @@ def managed_table(interface, reserved=False):
     for entry in data['nftables']:
         if 'rule' in entry:rules.append(entry['rule']['expr'])
         elif 'chain' in entry:chains.append(entry['chain'])
-        elif not ('metainfo' in entry or 'table' in entry):raise ValueError('Objeto inesperado en la tabla administrada')
+        elif not ('metainfo' in entry or 'table' in entry):raise ValueError('Unexpected object in managed table')
     if len(chains)!=1 or any(chains[0].get(k)!=v for k,v in dict(name='prerouting',type='nat',hook='prerouting',prio=-100,policy='accept').items()) or rules!=expected_rules(interface,reserved):
-        raise ValueError('Las reglas UDP administradas no coinciden con la política ENG reconocida; no se cambió ninguna regla')
+        raise ValueError('Managed UDP rules do not match recognized policy; no rules changed')
     return data
 
 
 def interface():
     text=(m.BASE/'udp-routing.env').read_text()
     found=re.search(r'^interface=([A-Za-z0-9_.:-]+)$',text,re.M)
-    if not found:raise ValueError('Falta la interfaz UDP administrada')
+    if not found:raise ValueError('Managed UDP interface missing')
     return found[1]
 
 
@@ -69,14 +69,14 @@ def external_nat_check():
 def audit():
     data=m.load()
     if data.get('listeners')!=[data['listen']] or data['port']!=1707:
-        raise ValueError('Falta el estado UDPX solo en 1707; ejecuta activate para retirar 5455')
+        raise ValueError('UDPX 1707-only state missing; run activate to retire 5455')
     reservation=json.loads(MARKER.read_text())
     if reservation.get('owner')!='eng-udpx-1707' or reservation.get('port')!=1707 or reservation.get('phase')!='active':
-        raise ValueError('Falta la reserva administrada')
+        raise ValueError('Managed reservation missing')
     managed_table(interface(),True)
     m.audit()
     if m.owns_listener(data['listen'].rsplit(':',1)[0]+':5455'):
-        raise ValueError('UDPX todavía es propietario del puerto heredado 5455')
+        raise ValueError('UDPX still owns legacy port 5455')
 
 
 def verify_restored(data):
@@ -88,30 +88,30 @@ def verify_restored(data):
 
 def rollback(path, internal=False):
     path=Path(path).resolve(strict=True)
-    if BACKUPS.resolve() not in path.parents:raise ValueError('Usa un respaldo administrado de UDPX 1707')
+    if BACKUPS.resolve() not in path.parents:raise ValueError('Use a managed UDPX 1707 backup')
     meta=json.loads((path/'transaction.json').read_text())
-    if set(meta['files'])!={str(p) for p in FILES}:raise ValueError('La lista de archivos del respaldo es inesperada')
+    if set(meta['files'])!={str(p) for p in FILES}:raise ValueError('Backup file list is unexpected')
     for item in meta['files'].values():
-        if item and (not re.fullmatch(r'[0-9]+',item['file']) or m.checks.sha(path/item['file'])!=item['sha256']):raise ValueError('Falló la suma de verificación del respaldo')
-    if m.checks.sha(m.KEY)!=meta['keySHA256']:raise ValueError('La identidad del relay cambió; no se intentó revertir')
+        if item and (not re.fullmatch(r'[0-9]+',item['file']) or m.checks.sha(path/item['file'])!=item['sha256']):raise ValueError('Backup checksum failed')
+    if m.checks.sha(m.KEY)!=meta['keySHA256']:raise ValueError('Relay identity changed; rollback not attempted')
     if not internal:
         marker=json.loads(MARKER.read_text()) if MARKER.exists() else {}
         preparing=marker.get('phase')=='preparing' and marker.get('owner')=='eng-udpx-1707' and marker.get('backup')==str(path)
         if preparing:
             for name,digest in meta['planned'].items():
                 p=Path(name);old=meta['files'][name]
-                if not p.is_file() or m.checks.sha(p) not in (digest,old['sha256'] if old else None):raise ValueError('Cambió un archivo de la migración interrumpida; revísalo antes de revertir: '+name)
+                if not p.is_file() or m.checks.sha(p) not in (digest,old['sha256'] if old else None):raise ValueError('A file from the interrupted migration changed; review before rollback: '+name)
         else:
             data=m.load()
             if data.get('migration1707Backup')!=str(path):
                 if all((not Path(name).exists()) if item is None else (Path(name).is_file() and m.checks.sha(Path(name))==item['sha256']) for name,item in meta['files'].items()):
-                    managed_table(meta['interface'],meta.get('previousReserved',False));verify_restored(m.load());print('La migración ya se revirtió; no se modificó ningún servicio.');return
-                raise ValueError('El respaldo no corresponde a la migración actual')
+                    managed_table(meta['interface'],meta.get('previousReserved',False));verify_restored(m.load());print('Migration already reverted; no service was modified.');return
+                raise ValueError('Backup does not match current migration')
             managed_table(meta['interface'],True)
             for name,digest in meta.get('installed',{}).items():
-                if not Path(name).is_file() or m.checks.sha(Path(name))!=digest:raise ValueError('Cambió un archivo administrado de la migración; revísalo antes de revertir: '+name)
+                if not Path(name).is_file() or m.checks.sha(Path(name))!=digest:raise ValueError('A managed migration file changed; review before rollback: '+name)
     table=(path/'table.nft').read_bytes()
-    if m.checks.sha(path/'table.nft')!=meta['tableSHA256']:raise ValueError('Falló la suma de verificación del respaldo de la tabla')
+    if m.checks.sha(path/'table.nft')!=meta['tableSHA256']:raise ValueError('Table backup checksum failed')
     m.run('systemctl','stop',m.UNIT)
     for name,item in meta['files'].items():
         p=Path(name)
@@ -125,7 +125,7 @@ def rollback(path, internal=False):
     restored=m.load()
     m.wait_listeners(restored.get('listeners',[restored['listen']]))
     verify_restored(restored)
-    print('Se restauraron los listeners y el enrutamiento UDPX anteriores; se conservó la identidad del relay.')
+    print('Previous UDPX listeners and routing restored; relay identity preserved.')
 
 
 def activate():
@@ -136,20 +136,20 @@ def activate():
     if reserved:
         reservation=json.loads(MARKER.read_text())
         if reservation.get('owner')!='eng-udpx-1707' or reservation.get('port')!=1707 or reservation.get('phase')!='active':
-            raise ValueError('La reserva no está activa; revisa o revierte la migración pendiente')
+            raise ValueError('Reservation is not active; review or revert the pending migration')
         managed_table(iface,True)
         if data.get('listeners')==[host+':1707'] and data['port']==1707:
-            audit();print('UDPX ya está configurado solo en 1707; no se reinició.');return
+            audit();print('UDPX is already configured on 1707 only; no restart performed.');return
         if data.get('listeners')!=[host+':1707',host+':5455'] or data['port']!=1707:
-            raise ValueError('Estado existente del listener UDPX desconocido')
+            raise ValueError('Status existente del listener UDPX desconocido')
     else:
         _,port=m.checks.endpoint(data['listen'])
-        if port!=5455:raise ValueError('Se esperaba el listener heredado administrado en 5455')
+        if port!=5455:raise ValueError('Expected managed legacy listener on 5455')
         managed_table(iface)
-        if m.run('ss','-Hlunp','sport = :1707').stdout.strip():raise ValueError('El puerto 1707 ya está ocupado')
+        if m.run('ss','-Hlunp','sport = :1707').stdout.strip():raise ValueError('Port 1707 is already in use')
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as probe:probe.bind((host,1707))
     external_nat_check()
-    if HELPER.is_symlink() or not HELPER.is_file():raise ValueError('Falta el helper de enrutamiento UDP administrado')
+    if HELPER.is_symlink() or not HELPER.is_file():raise ValueError('Managed UDP routing helper missing')
     unit=m.UNIT_FILE.read_text()
     accepted_units={m.unit_text(host,5455),m.unit_text(host,1707)}
     # Older ENG releases used the former relay's single/dual-port arguments.
@@ -164,14 +164,14 @@ def activate():
     if HEALTH.exists():
         health=HEALTH.read_text()
         if 'udpx-1707-reservation.json' not in health:
-            if health.count('check() {\n')!=1:raise ValueError('Helper de salud desconocido; revísalo antes de migrar')
+            if health.count('check() {\n')!=1:raise ValueError('Unknown health helper; review before migrating')
             health=health.replace('check() {\n','check() {\n  if [[ ${1:-} == hometunnel-udpx.service && -s /etc/hometunnel-v6/udpx-1707-reservation.json ]] && grep -q \'"phase": "preparing"\' /etc/hometunnel-v6/udpx-1707-reservation.json; then return 0; fi\n')
         health_body=health.encode()
     BACKUPS.mkdir(parents=True,exist_ok=True,mode=0o700)
     backup=BACKUPS/(time.strftime('%Y%m%dT%H%M%SZ',time.gmtime())+'-'+uuid.uuid4().hex[:8]);backup.mkdir(mode=0o700)
     meta=dict(interface=iface,previousReserved=reserved,keySHA256=m.checks.sha(m.KEY),files={})
     for i,p in enumerate(FILES):
-        if p.is_symlink():raise ValueError('Se rechaza el enlace simbólico: '+str(p))
+        if p.is_symlink():raise ValueError('Refusing symbolic link: '+str(p))
         meta['files'][str(p)]=None
         if p.exists():
             m.checks.atomic(backup/str(i),p.read_bytes(),0o600)
@@ -179,7 +179,7 @@ def activate():
     m.checks.atomic(backup/'table.nft',m.run('nft','list','table','ip','hometunnel_v6_udp').stdout.encode(),0o600)
     meta['tableSHA256']=m.checks.sha(backup/'table.nft')
     import hashlib
-    if m.checks.sha(m.SOURCE)!=m.SOURCE_SHA256:raise ValueError('La suma de verificación del servidor UDPX de JotchuaST no coincide')
+    if m.checks.sha(m.SOURCE)!=m.SOURCE_SHA256:raise ValueError('UDPX server checksum mismatch')
     meta['planned']={str(HELPER):hashlib.sha256((ROOT/'udp-routing.sh').read_bytes()).hexdigest(),str(m.SCRIPT):m.SOURCE_SHA256,str(m.UNIT_FILE):hashlib.sha256(new_unit.encode()).hexdigest()}
     if health_body is not None:meta['planned'][str(HEALTH)]=hashlib.sha256(health_body).hexdigest()
     m.checks.atomic(backup/'transaction.json',json.dumps(meta).encode(),0o600)
@@ -199,22 +199,22 @@ def activate():
         m.checks.atomic(m.STATE,json.dumps(data).encode(),0o600)
         m.run('systemctl','daemon-reload');m.run('systemctl','start',m.UNIT)
         m.wait_listeners(data['listeners'])
-        if m.owns_listener(host+':5455'):raise ValueError('UDPX todavía es propietario del puerto heredado 5455')
+        if m.owns_listener(host+':5455'):raise ValueError('UDPX still owns legacy port 5455')
         marker['phase']='active'
         m.checks.atomic(MARKER,json.dumps(marker).encode(),0o600)
         audit()
-        if m.checks.sha(m.KEY)!=meta['keySHA256']:raise ValueError('La identidad cambió inesperadamente')
+        if m.checks.sha(m.KEY)!=meta['keySHA256']:raise ValueError('Identity changed unexpectedly')
         meta['installed']={str(p):m.checks.sha(p) for p in FILES if p.exists()}
         m.checks.atomic(backup/'transaction.json',json.dumps(meta).encode(),0o600)
     except BaseException as original:
-        print('Falló la activación: '+str(original),file=sys.stderr)
+        print('Activation failed: '+str(original),file=sys.stderr)
         try:
             rollback(backup,internal=True)
         except BaseException as recovery:
-            raise ValueError('Falló la activación: '+str(original)+'; también falló la reversión: '+str(recovery)+'; se conservó el respaldo: '+str(backup)) from original
+            raise ValueError('Activation failed: '+str(original)+'; rollback also failed: '+str(recovery)+'; backup preserved: '+str(backup)) from original
         raise
-    print('Permite UDP 1707 en el firewall del proveedor/host si hace falta. No se modificaron reglas INPUT.')
-    print('Para revertir: bash ./udpx-1707.sh rollback '+str(backup))
+    print('Allow UDP 1707 in your provider/host firewall if needed. No INPUT rules were modified.')
+    print('To revert: bash ./udpx-1707.sh rollback '+str(backup))
 
 
 def main():

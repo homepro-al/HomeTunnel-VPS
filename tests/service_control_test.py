@@ -59,13 +59,13 @@ class ServiceControlTest(unittest.TestCase):
     def test_inline_summary_reflects_start_stop_and_operator_intent(self):
         self.assertEqual(m.summary('slipstream',self.state),'Active')
         m.control('stop','slipstream',self.state)
-        self.assertEqual(m.summary('slipstream',self.state),'Detenido por ti')
+        self.assertEqual(m.summary('slipstream',self.state),'Stopped by user')
         m.control('start','slipstream',self.state)
         self.assertEqual(m.summary('slipstream',self.state),'Active')
 
     def test_summary_missing_failed_and_partial_is_read_only(self):
         def missing(*args,**kwargs):return types.SimpleNamespace(returncode=1,stdout='')
-        with patch.object(m,'run',side_effect=missing):self.assertEqual(m.summary('bhttp2',self.state),'No instalado')
+        with patch.object(m,'run',side_effect=missing):self.assertEqual(m.summary('bhttp2',self.state),'Not installed')
         (self.state/'bhttp2-state.json').write_text('{}')
         for value,expected in [('failed','Failed'),('inactive','Stopped'),('activating','Starting'),('deactivating','Stopping')]:
             with patch.object(m,'run',return_value=types.SimpleNamespace(returncode=0,stdout=value)) as calls:
@@ -73,6 +73,6 @@ class ServiceControlTest(unittest.TestCase):
                 self.assertTrue(all(c.args[1] in ('cat','is-active') for c in calls.call_args_list))
         def partial(*args,**kwargs):
             return types.SimpleNamespace(returncode=0,stdout='active' if args[-1]=='hometunnel-bhttp.service' else 'inactive')
-        with patch.object(m,'run',side_effect=partial):self.assertEqual(m.summary('bhttp',self.state),'Parcialmente activo')
+        with patch.object(m,'run',side_effect=partial):self.assertEqual(m.summary('bhttp',self.state),'Parcialmente active')
 
 if __name__=='__main__':unittest.main()

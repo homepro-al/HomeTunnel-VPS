@@ -33,18 +33,18 @@ def group_units(group,state):
 def summary(group,state):
     units=group_units(group,state)
     installed=[u for u in units if run('systemctl','cat',u,check=False).returncode==0]
-    if not installed:return 'No instalado'
+    if not installed:return 'Not installed'
     states=[run('systemctl','is-active',u,check=False).stdout.strip() for u in installed]
     active=sum(s=='active' for s in states)
     if active==len(units):return 'Activo'
-    if active:return 'Parcialmente activo'
-    if 'failed' in states:return 'Falló'
+    if active:return 'Parcialmente active'
+    if 'failed' in states:return 'Failed'
     if 'activating' in states:return 'Iniciando'
     if 'deactivating' in states:return 'Deteniendo'
     if all(s in ('inactive','failed') for s in states):
         stopped=any((Path(state)/'stopped-services'/u).exists() for u in installed)
-        return 'Detenido por ti' if stopped else 'Detenido'
-    return 'Desconocido'
+        return 'Stopped by user' if stopped else 'Detenido'
+    return 'Unknown'
 
 def menu_status(state):
     choices=[('hysteria1','Hysteria 1'),('slipstream','Slipstream'),('zivpn','ZiVPN'),
@@ -61,12 +61,12 @@ def control(action,group,state):
     if group=='bhttp' and not (state/'bhttp2-state.json').exists():
         units=['hometunnel-bhttp.service','hometunnel-bhttp-alt.socket','hometunnel-bhttp-alt.service']
     units=[u for u in units if run('systemctl','cat',u,check=False).returncode==0]
-    if not units:raise ValueError('Este protocolo no está instalado')
+    if not units:raise ValueError('This protocol is not installed')
     stopped=state/'stopped-services'
     if action=='status':
         for unit in units:
             active=run('systemctl','is-active',unit,check=False).stdout.strip()
-            translated={'active':'activo','inactive':'inactivo','failed':'falló','activating':'iniciando','deactivating':'deteniendo'}.get(active,active)
+            translated={'active':'active','inactive':'inactive','failed':'failed','activating':'starting','deactivating':'stopping'}.get(active,active)
             print(unit+': '+translated+(' (detenido por el operador)' if (stopped/unit).exists() else ''))
         return
     stopped.mkdir(parents=True,exist_ok=True,mode=0o755)
@@ -74,7 +74,7 @@ def control(action,group,state):
         marker=stopped/unit
         dropin=UNIT_DIR/(unit+'.d')/'95-eng-operator-stop.conf'
         text='# ENG-OPERATOR-STOP\n[Unit]\nConditionPathExists=!'+marker.as_posix()+'\n'
-        if dropin.exists() and dropin.read_text()!=text:raise ValueError('Regla de detención no administrada: '+str(dropin))
+        if dropin.exists() and dropin.read_text()!=text:raise ValueError('Unmanaged stop rule: '+str(dropin))
     # Publish every stop condition before stopping any dependency. Conditions
     # prevent Wants/Requires from reviving a deliberately stopped backend at boot.
     for unit in units:
@@ -89,15 +89,15 @@ def control(action,group,state):
     if action=='stop':
         for unit in reversed(units):run('systemctl','stop',unit)
         for unit in units:
-            if run('systemctl','is-active','--quiet',unit,check=False).returncode==0:raise ValueError('El servicio sigue activo: '+unit)
-        print('Se detuvo '+GROUPS[group][0]+'. Inícialo desde este menú para reanudar; se conservaron las cuentas y la configuración.')
+            if run('systemctl','is-active','--quiet',unit,check=False).returncode==0:raise ValueError('El servicio sigue active: '+unit)
+        print('Stopped '+GROUPS[group][0]+'. Start it from this menu to resume; accounts and configuration were preserved.')
     else:
         for unit in units:
             if unit=='hometunnel-bhttp-alt.service':continue # socket-activated
             run('systemctl','enable','--now',unit)
             run('systemctl','is-active','--quiet',unit)
             run('systemctl','is-enabled','--quiet',unit)
-        print('Se inició '+GROUPS[group][0]+'.')
+        print('Started '+GROUPS[group][0]+'.')
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

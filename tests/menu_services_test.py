@@ -23,9 +23,9 @@ class MenuServicesTest(unittest.TestCase):
                     + 'python3() { printf "2\tSlipstream\tActivo\n"; }; optional_protocols_menu')
             result = self.run_shell(code, '00\n')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('Configurar Slipstream [Activo]', result.stdout)
-            self.assertIn('Configurar MasterDNS / datos para Gen [No instalado]', result.stdout)
-            self.assertIn('Configurar ICMP + SSH [No instalado]', result.stdout)
+            self.assertIn('Configure Slipstream [Activo]', result.stdout)
+            self.assertIn('Configure MasterDNS / details for Gen [Not installed]', result.stdout)
+            self.assertIn('Configure ICMP + SSH [Not installed]', result.stdout)
 
     @unittest.skipUnless(JQ, 'jq required')
     def test_dns_port_summary_tracks_installed_and_skipped_transports(self):
@@ -36,7 +36,7 @@ class MenuServicesTest(unittest.TestCase):
                     + 'jq() { ' + shlex.quote(Path(JQ).as_posix()) + ' "$@"; }; show_dns_transport_ports')
             result = self.run_shell(code)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout.count('No instalado'), 3)
+            self.assertEqual(result.stdout.count('Not installed'), 3)
             records = {'dns-dispatch-state.json': {'phase': 'active', 'slipDomain': 'slip.example.test'},
                        'masterdns.json': {'owner': 'eng-masterdns', 'phase': 'active'},
                        'icmp.json': {'owner': 'eng-eic1'}}
@@ -44,14 +44,14 @@ class MenuServicesTest(unittest.TestCase):
                 (state / name).write_text(json.dumps(record))
             result = self.run_shell(code)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertNotIn('No instalado', result.stdout)
+            self.assertNotIn('Not installed', result.stdout)
             self.assertEqual(result.stdout.count('53 UDP (shared)'), 2)
             self.assertIn('ICMP Echo (no port)', result.stdout)
             self.assertNotIn('DoT TCP853 is at the resolver', result.stdout)
             (state / 'masterdns.json').write_text('{"phase":"preparing"}')
             (state / 'icmp.json').write_text('{broken')
             result = self.run_shell(code)
-            self.assertEqual(result.stdout.count('No instalado'), 2)
+            self.assertEqual(result.stdout.count('Not installed'), 2)
 
     def test_udpx_setup_is_in_service_controls_not_account_actions(self):
         source=(ROOT/'menu-v6.sh').read_text(encoding='utf-8')
@@ -122,11 +122,11 @@ class MenuServicesTest(unittest.TestCase):
     def test_service_choices_show_current_state_before_selection(self):
         code=('set -u\nRED= GREEN= YELLOW= BLUE= CYAN= WHITE= BOLD= NC=\n'+self.menu_functions()
               +'\nscript_dir=/fixture; clear() { :; }; '
-              +'python3() { printf "1\\tHysteria 1\\tActivo\\n2\\tSlipstream\\tDetenido por ti\\n6\\tSolo BHTTP v2\\tNo instalado\\n7\\tBHTTP compartido\\tParcialmente activo\\n"; }; '
+              +'python3() { printf "1\\tHysteria 1\\tActivo\\n2\\tSlipstream\\tStopped by user\\n6\\tSolo BHTTP v2\\tNot installed\\n7\\tBHTTP compartido\\tParcialmente active\\n"; }; '
               +'service_state_menu status')
         result=self.run_shell(code,'00\n')
         self.assertEqual(result.returncode,0,result.stderr)
-        for label in ['Hysteria 1 [Activo]','Slipstream [Detenido por ti]','Solo BHTTP v2 [No instalado]','BHTTP compartido [Parcialmente activo]']:
+        for label in ['Hysteria 1 [Activo]','Slipstream [Stopped by user]','Solo BHTTP v2 [Not installed]','BHTTP compartido [Parcialmente active]']:
             self.assertIn(label,result.stdout)
 
     def run_shell(self, code, data=""):

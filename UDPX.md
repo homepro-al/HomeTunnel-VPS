@@ -2,48 +2,48 @@
 
 ## Instalar o actualizar
 
-En una instalación nueva o existente, abre el menú `menu` y entra a **Control de servicios → Instalar / administrar UDPx**. También puedes ejecutar:
+On a new or existing installation, open the `menu` and go to **Service control → Install / manage UDPx**. You can also run:
 
 ```bash
 bash ./udpx-manage.sh install
 ```
 
-El instalador configura el servidor UDPX/UDPA de JotchuaST en UDP 1707 y lo conecta al servicio OpenVPN existente en `127.0.0.1:1194/UDP`. Conserva la clave del servidor, las cuentas, la PKI y el backend OpenVPN. No ejecuta el instalador completo de JotchuaST, porque ese instalador crearía otra instancia de OpenVPN y reglas de red independientes.
+The installer configures the UDPX/UDPA server on UDP 1707 and links it to the existing OpenVPN service on `127.0.0.1:1194/UDP`. It preserves the server key, accounts, PKI and OpenVPN backend. It does not run the full upstream installer, which would create a separate OpenVPN instance and independent network rules.
 
-El puerto 1707 queda reservado para UDPX y excluido del rango de SocksIP. SocksIP usa UDP 1195–1706 y 1708–3999. Permite UDP 1707 en el firewall del proveedor y del host si la política de entrada lo requiere. El gestor no modifica esas reglas de entrada.
+Port 1707 is reserved for UDPX and excluded from the SocksIP range. SocksIP uses UDP 1195–1706 and 1708–3999. Allow UDP 1707 in your provider and host firewalls if inbound policy requires it. The manager does not modify those inbound rules.
 
-En instalaciones anteriores, el comando de instalación actualiza el relay y migra el listener al puerto 1707. Crea un respaldo protegido y conserva la identidad X25519. Si la migración falla, restaura el estado anterior. Una migración ya iniciada debe revertirse antes de volver a actualizar.
+On existing installations, the install command updates the relay and migrates the listener to port 1707. It creates a protected backup and preserves the X25519 identity. If migration fails, it restores the previous state. An in-progress migration must be reverted before updating again.
 
-## Menú de administración
+## Management menu
 
-El menú de UDPX permite:
+The UDPX menu allows:
 
 1. Instalar o actualizar el relay.
 2. Auditar servicio, clave, backend y puerto 1707.
-3. Mostrar los datos públicos que se ingresan en Gen.
-4. Desinstalar UDPX. Si existe una reserva de puerto administrada, primero hay que revertir esa migración.
+3. Show public details to enter into Gen.
+4. Uninstall UDPX. If a managed port reservation exists, revert that migration first.
 
 Comandos disponibles:
 
 ```bash
 bash ./udpx-1707.sh audit
 bash ./udpx-manage.sh details
-# Para revertir una migración, usa la ruta exacta del respaldo que informó el instalador:
+# To revert a migration, use the exact backup path reported by the installer:
 bash ./udpx-1707.sh rollback RUTA_DEL_RESPALDO
 ```
 
-Un `git pull` no modifica por sí solo un servicio instalado; ejecuta la instalación para aplicar una actualización. El servicio se habilita para iniciar al arrancar el VPS.
+A `git pull` alone does not modify an installed service; run the installer to apply an update. The service is enabled to start on VPS boot.
 
-## Configuración de Gen
+## Gen configuration
 
-El modo UDPX envuelve una conexión OpenVPN existente. En Gen usa `OpenVPNMode=7`, el puerto UDPX indicado por el gestor (1707), la clave pública del servidor y el modo `secure` o `fast`. La cuenta y el perfil OpenVPN siguen proporcionando la autenticación; este proyecto no genera un perfil UDPX sin usuario y contraseña. La verificación TLS de OpenVPN también sigue activa.
+UDPX mode wraps an existing OpenVPN connection. In Gen use `OpenVPNMode=7`, the UDPX port reported by the manager (1707), the server public key, and `secure` or `fast` mode. The OpenVPN account and profile still provide authentication; this project does not generate a UDPX profile without username and password. OpenVPN TLS verification remains active.
 
-La implementación parte del commit `c9eaf233b065c2f41dc63d34476b46477d06032e` del repositorio JotchuaST UDPX. Se tradujeron al español los mensajes, registros y ayudas de línea de comandos; el comportamiento del protocolo se mantiene y el gestor verifica la suma SHA-256 de esta versión localizada. El protocolo usa un saludo de cliente de 65 bytes: `0x01` para modo seguro o `0x03` para modo rápido, seguido por claves públicas X25519 estática y efímera. La respuesta del servidor tiene 80 bytes: tipo `0x02`, identificador de sesión de 4 bytes, clave efímera de 32 bytes y 43 bytes de relleno. Los paquetes de datos comienzan con `0x10`. El modo seguro cifra con ChaCha20-Poly1305; el modo rápido envía la carga sin cifrado UDPX adicional.
+The implementation is based on commit `c9eaf233b065c2f41dc63d34476b46477d06032e` of the upstream UDPX repo. Messages, logs and CLI help were translated to English; protocol behavior is unchanged and the manager verifies the SHA-256 of this localized build. The protocol uses a 65-byte client greeting: `0x01` for secure mode or `0x03` for fast mode, followed by static and ephemeral X25519 public keys. The server reply is 80 bytes: type `0x02`, 4-byte session ID, 32-byte ephemeral key and 43 bytes of padding. Data packets start with `0x10`. Secure mode encrypts with ChaCha20-Poly1305; fast mode sends the payload without additional UDPX encryption.
 
-El handshake anterior de ENG (`confirmed-v1`) no es compatible con el protocolo UDPX/UDPA de JotchuaST. Las aplicaciones cliente deben implementar este protocolo y usar el puerto y la clave pública actuales.
+The previous handshake (`confirmed-v1`) is not compatible with the UDPX/UDPA protocol. Client apps must implement this protocol and use the current port and public key.
 
-## Límites y verificación
+## Limits and verification
 
-El listener actual es IPv4. Reiniciar el relay termina las sesiones activas y los clientes deben reconectarse. El modo rápido no cifra la capa UDPX. La auditoría comprueba propiedad del listener, integridad de los archivos administrados, servicio y backend. No demuestra por sí sola que una cuenta pueda iniciar sesión, navegar o conectarse desde todos los operadores móviles; esas verificaciones requieren una prueba real desde la aplicación.
+The current listener is IPv4. Restarting the relay terminates active sessions and clients must reconnect. Fast mode does not encrypt the UDPX layer. The audit checks listener ownership, managed file integrity, service and backend. It does not by itself prove that an account can log in, browse or connect on every mobile carrier; those checks require a real test from the app.
 
-Los resultados históricos de VPS y clientes que aparecen en el registro de trabajo son observaciones acotadas, no una garantía de disponibilidad para cada operador ni de persistencia después de cualquier reinicio.
+Historical VPS and client results in the work log are bounded observations, not a guarantee of availability on every carrier or persistence after any reboot.

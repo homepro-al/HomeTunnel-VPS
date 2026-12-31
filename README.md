@@ -1,16 +1,16 @@
 # Home Tunnel ★ VPS Script
 
-Panel de servidor VPS para la app **Home Tunnel** (fork personalizado). Ejecuta como `root` en Debian 12/13 o Ubuntu 22.04/24.04/25.04/25.10. Ingresa un token de la API DNS de Cloudflare para solicitar un certificado de Let's Encrypt, o déjalo vacío para generar uno autofirmado.
+VPS server panel for the **Home Tunnel** app (custom fork). Run as `root` on Debian 12/13 or Ubuntu 22.04/24.04/25.04/25.10. Enter a Cloudflare DNS API token to request a Let's Encrypt certificate, or leave it blank to generate a self-signed one.
 
-> **Antes de instalar:** reemplaza `homepro-al` en `install-hometunnel.sh` y en el enlace de abajo por el nombre de tu cuenta de GitHub donde hiciste el fork, y `TU_CORREO@ejemplo.com` por tu correo de contacto ACME.
+> **Antes de instalar:** reemplaza `TU_USUARIO` en `install-hometunnel.sh` y en el enlace de abajo por el nombre de tu cuenta de GitHub donde hiciste el fork, y `TU_CORREO@ejemplo.com` por tu correo de contacto ACME.
 
-## Instalación
+## Installation
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/homepro-al/HomeTunnel-VPS/main/install-hometunnel.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/TU_USUARIO/HomeTunnel-VPS/main/install-hometunnel.sh)
 ```
 
-Si descargaste un archivo comprimido, extráelo y ejecuta:
+If you downloaded an archive, extract it and run:
 
 ```bash
 chmod +x *.sh
@@ -19,7 +19,7 @@ bash ./install-hometunnel.sh
 
 ## Protocolos y puertos
 
-| Servicio | Puertos públicos / ruta |
+| Service | Public ports / path |
 |---|---|
 | OpenSSH / Dropbear | TCP22 / TCP143 |
 | SSH WebSocket | 80, 8080, 8880, 2082, 2086 |
@@ -50,4 +50,4 @@ bash ./install-hometunnel.sh
 | ICMP | ICMP Echo |
 | BadVPN | 7300 |
 
-Abre el menú con el comando `menu`.
+Open the menu with the `menu` command.

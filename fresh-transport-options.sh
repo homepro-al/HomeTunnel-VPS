@@ -6,7 +6,7 @@ detected_vps_ipv4() {
   if [[ -z $address ]]; then
     address="$(ip -4 -o addr show scope global 2>/dev/null | awk 'NR==1 {split($4,a,"/"); print a[1]}')" || address=''
   fi
-  [[ -n $address ]] || { echo 'No se detectó la IPv4 de este VPS; revisa la configuración de red local.' >&2; return 1; }
+  [[ -n $address ]] || { echo 'Could not detect this VPS's IPv4; check local network configuration.' >&2; return 1; }
   printf '%s' "$address"
 }
 
@@ -28,41 +28,41 @@ fresh_transport_choice() {
       '') printf '%s' "$default"; return ;;
       y|yes|s|si|sí) printf '1'; return ;;
       n|no) printf '0'; return ;;
-      *) echo 'Responde sí o no.' >&2 ;;
+      *) echo 'Answer yes or no.' >&2 ;;
     esac
   done
 }
 
 fresh_transport_choices() {
-  install_slipstream="$(fresh_transport_choice '¿Instalar Slipstream?' "${V6_INSTALL_SLIPSTREAM:-1}")" || return
-  install_masterdns="$(fresh_transport_choice '¿Instalar MasterDNS?' "${V6_INSTALL_MASTERDNS:-0}")" || return
+  install_slipstream="$(fresh_transport_choice 'Install Slipstream?' "${V6_INSTALL_SLIPSTREAM:-1}")" || return
+  install_masterdns="$(fresh_transport_choice 'Install MasterDNS?' "${V6_INSTALL_MASTERDNS:-0}")" || return
   if [[ $install_masterdns == 1 && $install_slipstream == 0 ]]; then
-    echo 'MasterDNS requiere actualmente el despachador compartido de DNSTT/Slipstream.' >&2
-    if [[ $(fresh_transport_choice '¿Instalar también Slipstream para usar MasterDNS?' 0) == 1 ]]; then
+    echo 'MasterDNS currently requires the shared DNSTT/Slipstream dispatcher.' >&2
+    if [[ $(fresh_transport_choice 'Also install Slipstream to use MasterDNS?' 0) == 1 ]]; then
       install_slipstream=1
     else
       install_masterdns=0
-      echo 'Se omitió MasterDNS. DNSTT/VayDNS seguirán habilitados.' >&2
+      echo 'Skipping MasterDNS. DNSTT/VayDNS will remain enabled.' >&2
     fi
   fi
-  install_icmp="$(fresh_transport_choice '¿Instalar ICMP + SSH?' "${V6_INSTALL_ICMP:-0}")" || return
+  install_icmp="$(fresh_transport_choice 'Install ICMP + SSH?' "${V6_INSTALL_ICMP:-0}")" || return
 }
 
 fresh_transport_apply() {
   if [[ $install_slipstream == 1 ]]; then
     bash "$script_dir/offer-slipstream.sh" "$domain" "$slowdns_ns" "$slipstream_ns" || return
   else
-    echo 'Se omitió Slipstream; se conservan los servicios e identidades existentes.'
+    echo 'Skipping Slipstream; existing services and identities are preserved.'
   fi
   if [[ $install_masterdns == 1 ]]; then
     bash "$script_dir/masterdns-manage.sh" install --domain "$masterdns_ns" || return
   else
-    echo 'Se omitió MasterDNS; se conservan los servicios e identidades existentes.'
+    echo 'Skipping MasterDNS; existing services and identities are preserved.'
   fi
   if [[ $install_icmp == 1 ]]; then
     bash "$script_dir/icmp-manage.sh" install --listen "$icmp_ip" || return
   else
-    echo 'Se omitió ICMP; se conservan los servicios e identidades existentes.'
+    echo 'Skipping ICMP; existing services and identities are preserved.'
   fi
 }
 
