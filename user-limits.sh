@@ -78,28 +78,46 @@ used_mb_of() { local b; b="$(db_field "$1" 3 "$DATA_DB")"; [[ "$b" =~ ^[0-9]+$ ]
 # the user. Journal PIDs are deliberately not used: a reused PID from an old
 # login would be counted as a session and could be killed.
 # OpenSSH keeps a user-owned "sshd: <user> [net]" process; Dropbear setuid()s
-# and execs the user's shell, whose parent is the root-owned dropbear process.
+# and execs the user's shell, whose ancestor is the root-owned dropbear process.
+stat_fields() {
+  local st
+  st="$(cat "$1/stat" 2>/dev/null)" || return 1
+  st="${st##*) }"
+  set -- $st
+  STAT_STATE="${1:-}"; STAT_PPID="${2:-}"
+}
+ancestor_is_ssh() {
+  local ppid="$1" depth=0 pcomm
+  while (( depth < 6 )) && [[ "$ppid" =~ ^[0-9]+$ && "$ppid" -gt 1 ]]; do
+    pcomm="$(cat "/proc/$ppid/comm" 2>/dev/null)"
+    [[ $pcomm == dropbear || $pcomm == sshd ]] && return 0
+    stat_fields "/proc/$ppid" || return 1
+    ppid="$STAT_PPID"
+    (( depth++ ))
+  done
+  return 1
+}
 session_pids() {
-  local user="$1" uid path pid owner comm ppid stat_line rest state
+  local user="$1" uid path pid owner comm ppid powner
   uid="$(id -u "$user" 2>/dev/null || echo -1)"
   [[ "$uid" =~ ^[0-9]+$ && "$uid" != -1 ]] || return 0
   for path in /proc/[0-9]*; do
     [[ -r "$path/status" ]] || continue
     owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
     [[ "$owner" == "$uid" ]] || continue
-    stat_line="$(cat "$path/stat" 2>/dev/null)"
-    rest="${stat_line##*) }"
-    set -- $rest
-    state="${1:-}"; ppid="${2:-}"
-    [[ "$state" != Z ]] || continue
+    stat_fields "$path" || continue
+    [[ "$STAT_STATE" != Z ]] || continue
     comm="$(cat "$path/comm" 2>/dev/null)"
     if [[ $comm == sshd ]]; then
       pid="${path##*/}"
       printf '%s\n' "$pid"
       continue
     fi
+    ppid="$STAT_PPID"
     [[ "$ppid" =~ ^[0-9]+$ ]] || continue
-    [[ "$(cat "/proc/$ppid/comm" 2>/dev/null)" == dropbear ]] || continue
+    powner="$(awk '/^Uid:/ {print $2; exit}' "/proc/$ppid/status" 2>/dev/null)"
+    [[ "$powner" == "$uid" ]] && continue
+    ancestor_is_ssh "$ppid" || continue
     pid="${path##*/}"
     printf '%s\n' "$pid"
   done
@@ -637,6 +655,14 @@ case "${1:-limits}" in
     while IFS=: read -r u _; do
       [[ -n "$u" ]] || continue
       printf '  %-16s online=%s pids=%s\n' "$u" "$(online_count "$u")" "$(session_pids "$u" | paste -sd, -)"
-    done < "$DATA_DB" ;;
+    done < "$DATA_DB"
+    echo 'SSH-LIKE PROCESSES:'
+    for path in /proc/[0-9]*; do
+      comm="$(cat "$path/comm" 2>/dev/null)"
+      [[ $comm == dropbear || $comm == sshd || $comm == bash || $comm == sh ]] || continue
+      owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
+      stat_fields "$path" || continue
+      printf '  pid=%-7s ppid=%-7s uid=%-6s comm=%-12s state=%s\n' "${path##*/}" "$STAT_PPID" "$owner" "$comm" "$STAT_STATE"
+    done ;;
   *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
