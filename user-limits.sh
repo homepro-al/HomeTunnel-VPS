@@ -74,11 +74,14 @@ speed_text() {
 }
 used_mb_of() { local b; b="$(db_field "$1" 3 "$DATA_DB")"; [[ "$b" =~ ^[0-9]+$ ]] || b=0; echo "$(( b / 1048576 ))"; }
 
-# Active SSH session PIDs for a user: enumerate live session processes owned by
-# the user. Journal PIDs are deliberately not used: a reused PID from an old
-# login would be counted as a session and could be killed.
-# OpenSSH keeps a user-owned "sshd: <user> [net]" process; Dropbear setuid()s
-# and execs the user's shell, whose ancestor is the root-owned dropbear process.
+# Active SSH session PIDs for a user: two independent sources, deduplicated.
+# (1) /proc: user-owned OpenSSH "[net]" processes and top user-owned processes
+#     under a dropbear/sshd ancestor (Dropbear setuid()+exec shell).
+# (2) journal: authenticated root dropbear/sshd connection PIDs, which is how
+#     HTTP Injector / direct-tcpip tunnels appear when no shell is ever spawned.
+#     A journal PID is only accepted while /proc/$pid/comm is still dropbear/sshd
+#     AND the process owns a live established TCP socket, so recycled PIDs from
+#     old logins are never counted or killed.
 stat_fields() {
   local st
   st="$(cat "$1/stat" 2>/dev/null)" || return 1
@@ -97,7 +100,55 @@ ancestor_is_ssh() {
   done
   return 1
 }
-session_pids() {
+pid_has_established_tcp() {
+  local pid="$1" fd target ino inodes='' tcpfile idx la ra st txq tm ret uid to inode
+  for fd in /proc/"$pid"/fd/*; do
+    target="$(readlink "$fd" 2>/dev/null)" || continue
+    [[ $target == socket:\[*\] ]] || continue
+    ino="${target#socket:\[}"; ino="${ino%\]}"
+    inodes+="$ino"$'\n'
+  done
+  [[ -n "$inodes" ]] || return 1
+  for tcpfile in /proc/net/tcp /proc/net/tcp6; do
+    [[ -r "$tcpfile" ]] || continue
+    while read -r idx la ra st txq tm ret uid to inode _; do
+      [[ "$st" == 01 && "$ra" != 00000000:0000 ]] || continue
+      grep -Fxq "$inode" <<< "$inodes" && return 0
+    done < "$tcpfile"
+  done
+  return 1
+}
+journal_units() {
+  JOURNAL_UNITS=()
+  local u
+  for u in dropbear hometunnel-v6-dropbear ssh; do
+    systemctl cat "$u" >/dev/null 2>&1 && JOURNAL_UNITS+=(-u "$u")
+  done
+  (( ${#JOURNAL_UNITS[@]} )) || JOURNAL_UNITS=(-u ssh)
+}
+journal_session_pids() {
+  local user="$1" pid line lc lu pids=() auth_lines
+  journal_units
+  auth_lines="$(journalctl "${JOURNAL_UNITS[@]}" -n 2000 --no-pager -o short-iso 2>/dev/null \
+    | tail -n 60)"
+  while IFS= read -r line; do
+    lc="${line,,}"; lu="${user,,}"
+    case "$lc" in
+      *"password auth succeeded for '$lu'"*|*"accepted password for $lu "*|*"accepted publickey for $lu "*|*"accepted password for $lu"|*"accepted publickey for $lu") ;;
+      *) continue ;;
+    esac
+    [[ $line =~ (dropbear|sshd)\[([0-9]+)\]: ]] || continue
+    pid="${BASH_REMATCH[2]}"
+    [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" =~ ^(dropbear|sshd)$ ]] || continue
+    stat_fields "/proc/$pid" || continue
+    [[ "$STAT_STATE" != Z ]] || continue
+    pid_has_established_tcp "$pid" || continue
+    pids+=("$pid")
+  done <<< "$auth_lines"
+  (( ${#pids[@]} )) && printf '%s\n' "${pids[@]}"
+  return 0
+}
+proc_session_pids() {
   local user="$1" uid path pid owner comm ppid powner
   uid="$(id -u "$user" 2>/dev/null || echo -1)"
   [[ "$uid" =~ ^[0-9]+$ && "$uid" != -1 ]] || return 0
@@ -122,6 +173,10 @@ session_pids() {
     printf '%s\n' "$pid"
   done
   return 0
+}
+session_pids() {
+  local user="$1"
+  { proc_session_pids "$user"; journal_session_pids "$user"; } | awk 'NF && !seen[$0]++'
 }
 online_count() {
   local u="$1" n=0 pid
@@ -357,7 +412,7 @@ args=()
 for u in "${units[@]}"; do systemctl cat "$u" >/dev/null 2>&1 && args+=(-u "$u"); done
 (( ${#args[@]} )) || args=(-u ssh)
 extract_user() {
-  echo "$1" | grep -oE "(password auth succeeded for '|Accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
+  echo "$1" | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
     | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | head -n1
 }
 last_user=""
@@ -663,6 +718,10 @@ case "${1:-limits}" in
       owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
       stat_fields "$path" || continue
       printf '  pid=%-7s ppid=%-7s uid=%-6s comm=%-12s state=%s\n' "${path##*/}" "$STAT_PPID" "$owner" "$comm" "$STAT_STATE"
-    done ;;
+    done
+    echo 'RECENT AUTH:'
+    journal_units
+    journalctl "${JOURNAL_UNITS[@]}" -n 2000 --no-pager -o short-iso 2>/dev/null \
+      | grep -iE "password auth succeeded for|accepted (password|publickey) for" | tail -n 10 || : ;;
   *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
