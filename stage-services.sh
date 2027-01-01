@@ -54,7 +54,7 @@ Description=HomeTunnel v6 Dropbear SSH
 After=network.target
 
 [Service]
-ExecStart=/usr/sbin/dropbear -F -E -p 0.0.0.0:143
+ExecStart=/usr/sbin/dropbear -F -E -p 0.0.0.0:143 -b /etc/issue.net
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true

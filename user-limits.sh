@@ -131,7 +131,7 @@ pid_has_established_tcp() {
 journal_units() {
   JOURNAL_UNITS=()
   local u
-  for u in dropbear hometunnel-v6-dropbear ssh; do
+  for u in dropbear hometunnel-v6-dropbear ssh hometunnel-v6-ssh-backend; do
     systemctl cat "$u" >/dev/null 2>&1 && JOURNAL_UNITS+=(-u "$u")
   done
   (( ${#JOURNAL_UNITS[@]} )) || JOURNAL_UNITS=(-u ssh)
@@ -954,28 +954,45 @@ DEFAULT
       sshd -t 2>/dev/null && systemctl reload ssh 2>/dev/null || :
     fi
   fi
-  local unit port dropin expected
-  for unit in hometunnel-v6-dropbear dropbear; do
-    systemctl cat "$unit" >/dev/null 2>&1 || continue
-    local main_unit="/etc/systemd/system/${unit}.service"
-    [[ -f "$main_unit" ]] || main_unit=""
-    if [[ -n "$main_unit" ]]; then
-      port="$(sed -nE 's/^ExecStart=.*-p ([^ ]+).*/\1/p' "$main_unit" | head -n1)"
-    else
-      port="$(systemctl cat "$unit" 2>/dev/null | sed -nE 's/.*ExecStart=.*-p ([^ ]+).*/\1/p' | head -n1)"
+  # Dedicated loopback OpenSSH backend (127.0.0.1:2222) used when the capacity
+  # fix is active: it loads its own sshd_config and ignores sshd_config.d.
+  local backend_conf=/etc/hometunnel-v6/sshd-backend.conf
+  if [[ -f "$backend_conf" ]] && ! grep -Eq '^[[:space:]]*Banner[[:space:]]+/etc/issue.net([[:space:]]|$)' "$backend_conf"; then
+    sed -i -E '/^[[:space:]]*Banner[[:space:]]/d' "$backend_conf" || :
+    printf '\nBanner /etc/issue.net\n' >> "$backend_conf"
+    if /usr/sbin/sshd -t -f "$backend_conf" 2>/dev/null; then
+      systemctl restart hometunnel-v6-ssh-backend.service 2>/dev/null || :
     fi
-    [[ -n "$port" ]] || port=143
+  fi
+  # Every Dropbear listener (every port / every unit) must pass -b /etc/issue.net,
+  # because Dropbear sends the banner at TCP connect before password auth.
+  local unit main_unit main_exec dropin expected
+  while IFS= read -r unit; do
+    [[ -n "$unit" && "$unit" != *@* ]] || continue
+    main_unit="$(systemctl show -p FragmentPath --value "$unit" 2>/dev/null || true)"
+    [[ -f "$main_unit" ]] || continue
+    main_exec="$(sed -nE '/^ExecStart=/{s/^ExecStart=//;p;q}' "$main_unit" 2>/dev/null)"
+    [[ -n "$main_exec" ]] || continue
     dropin="/etc/systemd/system/${unit}.service.d/99-hometunnel-banner.conf"
-    expected="[Service]"$'\n'"ExecStart="$'\n'"ExecStart=/usr/sbin/dropbear -F -E -p ${port} -b /etc/issue.net"
+    if [[ "$main_exec" == *'-b /etc/issue.net'* ]]; then
+      if [[ -f "$dropin" ]]; then
+        rm -f "$dropin"
+        systemctl daemon-reload
+        systemctl restart "$unit" 2>/dev/null || :
+      fi
+      continue
+    fi
+    expected="[Service]"$'\n'"ExecStart="$'\n'"ExecStart=${main_exec} -b /etc/issue.net"
     mkdir -p "/etc/systemd/system/${unit}.service.d"
     if [[ "$(cat "$dropin" 2>/dev/null)" != "$expected" ]]; then
       printf '%s\n' "$expected" > "$dropin"
       systemctl daemon-reload
       systemctl restart "$unit" 2>/dev/null || :
     fi
-  done
+  done < <(systemctl list-unit-files --type=service --no-legend 2>/dev/null \
+    | awk '{print $1}' | grep -i 'dropbear' || true)
   local latest
-  latest="$(journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 200 --no-pager 2>/dev/null \
+  latest="$(journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -u hometunnel-v6-ssh-backend -n 200 --no-pager 2>/dev/null \
     | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
     | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" \
     | grep -v -E '^(ubuntu|root)$' | tail -n1)"
@@ -1143,7 +1160,14 @@ DAEMON
 set -uo pipefail
 banner_user_file=/tmp/.ht_banner_user
 cursor_file=/tmp/.ht_banner_cursor
-auth_units=(-u dropbear -u hometunnel-v6-dropbear -u ssh)
+auth_units=(-u dropbear -u hometunnel-v6-dropbear -u ssh -u hometunnel-v6-ssh-backend)
+have=' dropbear hometunnel-v6-dropbear ssh hometunnel-v6-ssh-backend '
+while IFS= read -r au; do
+  [[ -n "$au" && "$au" != *@* ]] || continue
+  [[ "$have" == *" $au "* ]] && continue
+  auth_units+=(-u "$au")
+done < <(systemctl list-unit-files --type=service --no-legend 2>/dev/null \
+  | awk '{print $1}' | grep -i 'dropbear' || true)
 last_user="$(awk -F: '$1 != "" && $1 !~ /^(root|ubuntu|hometunnel-)/ {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null || true)"
 [[ -n "$last_user" ]] && printf '%s\n' "$last_user" > "$banner_user_file"
 last_banner_user=''; last_refresh=0
@@ -1447,7 +1471,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v44 (immediate per-auth live banner)' ;;
+  version) echo 'HomeTunnel user-limits v45 (banner on every SSH port/backend)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1518,6 +1542,18 @@ case "${1:-limits}" in
       | grep -iE "password auth succeeded for|accepted (password|publickey) for" | tail -n 10 || :
     echo 'BANNER:'
     grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
-      | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
+      | sed -E 's/<[^>]*>//g' | head -n 4 || :
+    echo 'BANNER LISTENERS:'
+    while IFS= read -r u; do
+      [[ -n "$u" && "$u" != *@* ]] || continue
+      e="$(systemctl show -p ExecStart --value "$u" 2>/dev/null || echo '-')"
+      [[ "$e" == *'-b /etc/issue.net'* ]] && b=yes || b=NO
+      printf '  %-32s port-banner=%-3s exec=%s\n' "$u" "$b" "$e"
+    done < <(systemctl list-unit-files --type=service --no-legend 2>/dev/null \
+      | awk '{print $1}' | grep -i 'dropbear' || true)
+    printf '  %-32s %s\n' 'ssh (22)' \
+      "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -n1 || echo NO)"
+    printf '  %-32s %s\n' 'ssh-backend (2222)' \
+      "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/hometunnel-v6/sshd-backend.conf 2>/dev/null | tail -n1 || echo NO)" ;;
   *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac

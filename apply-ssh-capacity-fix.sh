@@ -55,6 +55,13 @@ if [[ -n $listener ]]; then
   exit 1
  fi
 fi
+if [[ $reuse_backend == true ]] \
+  && ! grep -Eq '^[[:space:]]*Banner[[:space:]]+/etc/issue.net([[:space:]]|$)' "$config"; then
+ sed -i -E '/^[[:space:]]*Banner[[:space:]]/d' "$config"
+ printf '\nBanner /etc/issue.net\n' >> "$config"
+ /usr/sbin/sshd -t -f "$config"
+ systemctl restart hometunnel-v6-ssh-backend.service
+fi
 if [[ $reuse_backend == false ]]; then
  install -d -m 700 "$state_dir"
  install -d -m 755 /run/sshd
@@ -84,6 +91,7 @@ MaxSessions 10
 ClientAliveInterval 60
 ClientAliveCountMax 3
 LogLevel INFO
+Banner /etc/issue.net
 EOF
  keys=0
  for key in /etc/ssh/ssh_host_ed25519_key /etc/ssh/ssh_host_rsa_key; do
