@@ -431,39 +431,28 @@ while true; do
 done
 DAEMON
 )"
-  write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
+write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
 set -uo pipefail
-units=(dropbear hometunnel-v6-dropbear ssh)
-args=()
-for u in "${units[@]}"; do systemctl cat "$u" >/dev/null 2>&1 && args+=(-u "$u"); done
-(( ${#args[@]} )) || args=(-u ssh)
 extract_user() {
-  echo "$1" | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
-    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | head -n1
+  journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 30 --no-pager 2>/dev/null \
+    | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
+    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | tail -n1
 }
 banner_user_file=/tmp/.ht_banner_user
-refresh_banner() {
-  local u
-  u="$(cat "$banner_user_file" 2>/dev/null)"
-  [[ -n "$u" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
-}
-last_user=""
-if [[ -x /usr/local/bin/ht-user-limits.sh ]]; then
-  last_user="$(journalctl "${args[@]}" -n 200 --no-pager 2>/dev/null | while IFS= read -r line; do extract_user "$line"; done | grep -v '^$' | tail -n1)"
-fi
+last_user="$(extract_user)"
 [[ -z "$last_user" ]] && last_user="$(awk -F: '$1 != "" {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null)"
-[[ -n "$last_user" ]] && printf '%s\n' "$last_user" > "$banner_user_file"
-refresh_banner
-( while true; do sleep 3; refresh_banner; done ) &
-refresher_pid=$!
-stdbuf -oL journalctl "${args[@]}" -f -n 0 2>/dev/null | while IFS= read -r line; do
-  user_name="$(extract_user "$line")"
-  if [[ -n "$user_name" ]]; then
-    printf '%s\n' "$user_name" > "$banner_user_file"
-    refresh_banner
+while true; do
+  current="$(extract_user)"
+  if [[ -n "$current" && "$current" != "$(cat "$banner_user_file" 2>/dev/null)" ]]; then
+    printf '%s\n' "$current" > "$banner_user_file"
   fi
+  u="$(cat "$banner_user_file" 2>/dev/null)"
+  [[ -z "$u" ]] && u="$last_user"
+  if [[ -n "$u" ]]; then
+    bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
+  fi
+  sleep 3
 done
-kill "$refresher_pid" 2>/dev/null || :
 DAEMON
 )"
   printf '#!/usr/bin/env bash\nexec bash /usr/local/bin/ht-user-limits.sh online "$1"\n' > "$BIN_DIR/ht-get-online-users"
