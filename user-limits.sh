@@ -808,6 +808,9 @@ create_all_protocols() {
 remove_all_protocols() {
   local u="$1" state="$PROTO_STATE_DIR"
   valid_user "$u" || return 1
+  db_del "$LIMIT_DB" "$u"
+  db_del "$DATA_DB" "$u"
+  db_del "$SPEED_DB" "$u"
   for name in hysteria2 hysteria1 wireguard openvpn zivpn; do
     [[ -f "$state/${name}-users.json" ]] || continue
     if [[ "$name" == zivpn ]]; then
@@ -827,6 +830,32 @@ remove_all_protocols() {
     && mv -f "$state/protocol-credentials.json.tmp" "$state/protocol-credentials.json" || :
   proto_quota_sync
   return 0
+}
+# Remove entries left behind in protocol stores/DBs for Linux users that no longer exist.
+purge_orphans() {
+  local state="$PROTO_STATE_DIR" u name removed=0 list
+  list="$(
+    {
+      for name in hysteria1 hysteria2 wireguard openvpn; do
+        [[ -f "$state/${name}-users.json" ]] && jq -r '.[].name?' "$state/${name}-users.json" 2>/dev/null
+      done
+      [[ -f "$state/zivpn-users.json" ]] && jq -r '.[].password?' "$state/zivpn-users.json" 2>/dev/null
+      [[ -f "$state/xray-users.json" ]] && jq -r '.[] | .[]? | .name?' "$state/xray-users.json" 2>/dev/null
+      [[ -f "$state/protocol-credentials.json" ]] && jq -r 'keys[]?' "$state/protocol-credentials.json" 2>/dev/null
+      [[ -f "$LIMIT_DB" ]] && cut -d: -f1 "$LIMIT_DB"
+      [[ -f "$DATA_DB" ]] && cut -d: -f1 "$DATA_DB"
+      [[ -f "$SPEED_DB" ]] && cut -d: -f1 "$SPEED_DB"
+    } | sed '/^$/d' | sort -u
+  )"
+  while IFS= read -r u; do
+    [[ -n "$u" ]] || continue
+    valid_user "$u" || continue
+    id -u "$u" >/dev/null 2>&1 && continue
+    remove_all_protocols "$u" >/dev/null 2>&1 || :
+    echo "Purged orphan account: $u"
+    ((removed++))
+  done <<< "$list"
+  echo "Orphan cleanup complete: $removed removed."
 }
 update_banner() {
   local u="$1" dev_limit speed_limit user_data total_mb used_bytes exp_date calc_out
@@ -947,6 +976,7 @@ install_daemons() {
   install -m 755 "${BASH_SOURCE[0]}" "$BIN_DIR/ht-user-limits.sh"
   echo '[*] Installing HomeTunnel SSH limit daemons...'
   purge_service_rows
+  purge_orphans
   seed_defaults
   configure_banner
   proto_enable_logs
@@ -1362,7 +1392,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v37 (journal cache + lower daemon CPU)' ;;
+  version) echo 'HomeTunnel user-limits v38 (orphan cleanup + journal cache)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1378,6 +1408,7 @@ case "${1:-limits}" in
   create-all) create_all_protocols "${2:-}" "${3:-30}" ;;
   show-all) proto_show_all "${2:-}" ;;
   show-all-menu) proto_show_all_menu ;;
+  purge-orphans) purge_orphans ;;
   set-cred)
     if valid_user "${2:-}" && [[ "${3:-}" == openvpn || "${3:-}" == hysteria1 ]] && [[ -n "${4:-}" ]]; then
       proto_cred_set "$PROTO_STATE_DIR" "$2" "$3" "$4" && echo "Saved $3 credential for $2."
@@ -1432,5 +1463,5 @@ case "${1:-limits}" in
     echo 'BANNER:'
     grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
       | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
