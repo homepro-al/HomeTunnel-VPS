@@ -1318,7 +1318,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v32 (all-protocol limits + create-all + show-all-menu)' ;;
+  version) echo 'HomeTunnel user-limits v33 (all-protocol limits + create-all + show-all-menu + set-cred)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1334,6 +1334,12 @@ case "${1:-limits}" in
   create-all) create_all_protocols "${2:-}" "${3:-30}" ;;
   show-all) proto_show_all "${2:-}" ;;
   show-all-menu) proto_show_all_menu ;;
+  set-cred)
+    if valid_user "${2:-}" && [[ "${3:-}" == openvpn || "${3:-}" == hysteria1 ]] && [[ -n "${4:-}" ]]; then
+      proto_cred_set "$PROTO_STATE_DIR" "$2" "$3" "$4" && echo "Saved $3 credential for $2."
+    else
+      echo 'Usage: set-cred USER {openvpn|hysteria1} PASS' >&2; exit 1
+    fi ;;
   remove-all) remove_all_protocols "${2:-}" ;;
   proto-collect) proto_collect "${2:-0}" ;;
   proto-status) proto_status "${2:-}" ;;
@@ -1382,5 +1388,5 @@ case "${1:-limits}" in
     echo 'BANNER:'
     grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
       | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac

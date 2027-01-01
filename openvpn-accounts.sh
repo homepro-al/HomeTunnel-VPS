@@ -47,6 +47,7 @@ case "$action" in
       fi
     fi
     commit "$(jq --arg n "$name" --arg h "$hash" --arg e "$expiry" '. + [{name:$n,passwordHash:$h,expiresAt:$e}]' "$store")"
+    V6_STATE_DIR="$state_dir" bash "$(dirname -- "${BASH_SOURCE[0]}")/user-limits.sh" set-cred "$name" openvpn "$password" >/dev/null 2>&1 || :
     cat > "$clients/$name-udp.ovpn" <<EOF
 client
 dev tun
@@ -93,7 +94,9 @@ EOF
   reset-password)
     valid "$name" || die 'invalid username'; jq -e --arg n "$name" '.[] | select(.name == $n)' "$store" >/dev/null || die 'account not found'
     read -r -p 'New password: ' password; [[ -n "$password" ]] || die 'empty passwords are not allowed'
-    hash="$(openssl passwd -6 "$password")"; commit "$(jq --arg n "$name" --arg h "$hash" 'map(if .name == $n then .passwordHash = $h else . end)' "$store")"; printf 'OpenVPN password reset\nUsername: %s\nPassword: %s\n' "$name" "$password"; unset password hash ;;
+    hash="$(openssl passwd -6 "$password")"; commit "$(jq --arg n "$name" --arg h "$hash" 'map(if .name == $n then .passwordHash = $h else . end)' "$store")"
+    V6_STATE_DIR="$state_dir" bash "$(dirname -- "${BASH_SOURCE[0]}")/user-limits.sh" set-cred "$name" openvpn "$password" >/dev/null 2>&1 || :
+    printf 'OpenVPN password reset\nUsername: %s\nPassword: %s\n' "$name" "$password"; unset password hash ;;
   delete)
     jq -e --arg n "$name" '.[] | select(.name == $n)' "$store" >/dev/null || die 'account not found'
     if [[ -s "$state_dir/openvpn-certificate-service.json" ]]; then
