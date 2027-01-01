@@ -19,9 +19,15 @@ ensure_dbs() {
 }
 valid_user() { [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]{0,31}$ ]]; }
 system_user() {
-  local uid
+  local uid shell
+  valid_user "$1" || return 1
+  # Internal service accounts (e.g. hometunnel-dns-dispatch, hometunnel-fastdns,
+  # hometunnel-udpx) are not VPN users even when their UID is >= 1000.
+  [[ $1 != hometunnel-* ]] || return 1
   uid="$(id -u "$1" 2>/dev/null || echo 0)"
-  [[ "$uid" =~ ^[0-9]+$ ]] && (( uid >= 1000 && uid != 65534 ))
+  [[ "$uid" =~ ^[0-9]+$ ]] && (( uid >= 1000 && uid != 65534 )) || return 1
+  shell="$(getent passwd "$1" 2>/dev/null | awk -F: '{print $7}')"
+  [[ -n "$shell" && "$shell" != */nologin && "$shell" != */false ]]
 }
 db_field() { awk -F: -v u="$1" -v f="$2" '$1 == u {print $f; exit}' "$3" 2>/dev/null; }
 db_put() {
@@ -225,6 +231,7 @@ install_daemons() {
   ensure_dbs
   install -m 755 "${BASH_SOURCE[0]}" "$BIN_DIR/ht-user-limits.sh"
   echo '[*] Installing HomeTunnel SSH limit daemons...'
+  purge_service_rows
   seed_defaults
   configure_banner
   write_daemon data-tracker 'HomeTunnel SSH Data Limit Tracker' "$(cat <<'DAEMON'
@@ -566,6 +573,15 @@ remove_user_records() {
   db_del "$DATA_DB" "$u"
   db_del "$SPEED_DB" "$u"
 }
+purge_service_rows() {
+  local db u
+  ensure_dbs
+  for db in "$LIMIT_DB" "$DATA_DB" "$SPEED_DB"; do
+    while IFS=: read -r u _; do
+      [[ $u == hometunnel-* ]] && db_del "$db" "$u"
+    done < "$db"
+  done
+}
 
 case "${1:-limits}" in
   install) install_daemons ;;
@@ -576,9 +592,10 @@ case "${1:-limits}" in
   configure-banner) configure_banner ;;
   set-limits) set_user_limits "${2:-}" "${3:-}" "${4:-}" "${5:-}" ;;
   remove-user) remove_user_records "${2:-}" ;;
+  clean-service-rows) purge_service_rows ;;
   online) online_count "${2:-}" ;;
   session-pids) session_pids "${2:-}" ;;
   set-banner) update_banner "${2:-}" ;;
   banner) cat /etc/issue.net 2>/dev/null || echo 'No banner file found.' ;;
-  *) echo "Usage: $0 {install|limits|status|users|seed|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner}" >&2; exit 1 ;;
 esac
