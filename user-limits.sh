@@ -600,12 +600,12 @@ proto_enable_logs() {
 create_all_protocols() {
   local u="$1" days="${2:-30}" state="$PROTO_STATE_DIR" pass out=() line domain
   valid_user "$u" || { echo 'invalid username' >&2; return 1; }
+  echo "=== Creating all-protocol account: $u ==="
   [[ "$days" =~ ^[1-9][0-9]{0,3}$ ]] || days=30
   domain="${V6_DOMAIN:-$(jq -r '.primaryDomain // empty' "$state/routes.json" 2>/dev/null || true)}"
   [[ -n "$domain" ]] && export V6_DOMAIN="$domain"
   ensure_dbs
-  proto_sync_user "$u" >/dev/null
-  echo "=== Creating all-protocol account: $u ==="
+  proto_sync_user "$u" >/dev/null || echo 'Warning: limit sync failed; continuing.'
   if [[ -f "$state/hysteria2-users.json" ]]; then
     if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria2-users.json" >/dev/null 2>&1; then
       out+=('Hysteria 2 : already exists')
@@ -1225,6 +1225,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
+  version) echo 'HomeTunnel user-limits v27 (all-protocol limits + create-all)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1286,5 +1287,5 @@ case "${1:-limits}" in
     echo 'BANNER:'
     grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
       | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
-  *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
