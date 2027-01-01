@@ -344,6 +344,6 @@ def main():
 if __name__=='__main__':
     try:main()
     except ImportError:
-        raise SystemExit('UDPX: first install Debian's python3-cryptography: apt-get install python3-cryptography')
+        raise SystemExit("UDPX: first install Debian's python3-cryptography: apt-get install python3-cryptography")
     except (ValueError,OSError,subprocess.SubprocessError) as error:
         raise SystemExit('UDPX: '+str(error))
