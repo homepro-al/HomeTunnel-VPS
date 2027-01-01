@@ -74,109 +74,36 @@ speed_text() {
 }
 used_mb_of() { local b; b="$(db_field "$1" 3 "$DATA_DB")"; [[ "$b" =~ ^[0-9]+$ ]] || b=0; echo "$(( b / 1048576 ))"; }
 
-# Active SSH session PIDs for a user: two independent sources, deduplicated.
-# (1) /proc: user-owned OpenSSH "[net]" processes and top user-owned processes
-#     under a dropbear/sshd ancestor (Dropbear setuid()+exec shell).
-# (2) journal: authenticated root dropbear/sshd connection PIDs, which is how
-#     HTTP Injector / direct-tcpip tunnels appear when no shell is ever spawned.
-#     A journal PID is only accepted while /proc/$pid/comm is still dropbear/sshd
-#     AND the process owns a live established TCP socket, so recycled PIDs from
-#     old logins are never counted or killed.
-stat_fields() {
-  local st
-  st="$(cat "$1/stat" 2>/dev/null)" || return 1
-  st="${st##*) }"
-  set -- $st
-  STAT_STATE="${1:-}"; STAT_PPID="${2:-}"
-}
-ancestor_is_ssh() {
-  local ppid="$1" depth=0 pcomm
-  while (( depth < 6 )) && [[ "$ppid" =~ ^[0-9]+$ && "$ppid" -gt 1 ]]; do
-    pcomm="$(cat "/proc/$ppid/comm" 2>/dev/null)"
-    [[ $pcomm == dropbear || $pcomm == sshd ]] && return 0
-    stat_fields "/proc/$ppid" || return 1
-    ppid="$STAT_PPID"
-    (( depth++ ))
-  done
-  return 1
-}
-pid_has_established_tcp() {
-  local pid="$1" fd target ino inodes='' tcpfile idx la ra st txq tm ret uid to inode
-  for fd in /proc/"$pid"/fd/*; do
-    target="$(readlink "$fd" 2>/dev/null)" || continue
-    [[ $target == socket:\[*\] ]] || continue
-    ino="${target#socket:\[}"; ino="${ino%\]}"
-    inodes+="$ino"$'\n'
-  done
-  [[ -n "$inodes" ]] || return 1
-  for tcpfile in /proc/net/tcp /proc/net/tcp6; do
-    [[ -r "$tcpfile" ]] || continue
-    while read -r idx la ra st txq tm ret uid to inode _; do
-      [[ "$st" == 01 && "$ra" != 00000000:0000 ]] || continue
-      grep -Fxq "$inode" <<< "$inodes" && return 0
-    done < "$tcpfile"
-  done
-  return 1
-}
-journal_units() {
-  JOURNAL_UNITS=()
-  local u
-  for u in dropbear hometunnel-v6-dropbear ssh; do
-    systemctl cat "$u" >/dev/null 2>&1 && JOURNAL_UNITS+=(-u "$u")
-  done
-  (( ${#JOURNAL_UNITS[@]} )) || JOURNAL_UNITS=(-u ssh)
-}
-journal_session_pids() {
-  local user="$1" pid line lc lu pids=() auth_lines
-  journal_units
-  auth_lines="$(journalctl "${JOURNAL_UNITS[@]}" -n 3000 --no-pager -o short-iso 2>/dev/null \
-    | tail -n 1000)"
-  while IFS= read -r line; do
-    lc="${line,,}"; lu="${user,,}"
-    case "$lc" in
-      *"password auth succeeded for '$lu'"*|*"accepted password for $lu "*|*"accepted publickey for $lu "*|*"accepted password for $lu"|*"accepted publickey for $lu") ;;
-      *) continue ;;
-    esac
-    [[ $line =~ (dropbear|sshd)\[([0-9]+)\]: ]] || continue
-    pid="${BASH_REMATCH[2]}"
-    [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" =~ ^(dropbear|sshd)$ ]] || continue
-    stat_fields "/proc/$pid" || continue
-    [[ "$STAT_STATE" != Z ]] || continue
-    pid_has_established_tcp "$pid" || continue
-    pids+=("$pid")
-  done <<< "$auth_lines"
-  (( ${#pids[@]} )) && printf '%s\n' "${pids[@]}"
-  return 0
-}
-proc_session_pids() {
-  local user="$1" uid path pid owner comm ppid powner
+# Active SSH session PIDs for a user: enumerate live session processes owned by
+# the user. Journal PIDs are deliberately not used: a reused PID from an old
+# login would be counted as a session and could be killed.
+# OpenSSH keeps a user-owned "sshd: <user> [net]" process; Dropbear setuid()s
+# and execs the user's shell, whose parent is the root-owned dropbear process.
+session_pids() {
+  local user="$1" uid path pid owner comm ppid stat_line rest state
   uid="$(id -u "$user" 2>/dev/null || echo -1)"
   [[ "$uid" =~ ^[0-9]+$ && "$uid" != -1 ]] || return 0
   for path in /proc/[0-9]*; do
     [[ -r "$path/status" ]] || continue
     owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
     [[ "$owner" == "$uid" ]] || continue
-    stat_fields "$path" || continue
-    [[ "$STAT_STATE" != Z ]] || continue
+    stat_line="$(cat "$path/stat" 2>/dev/null)"
+    rest="${stat_line##*) }"
+    set -- $rest
+    state="${1:-}"; ppid="${2:-}"
+    [[ "$state" != Z ]] || continue
     comm="$(cat "$path/comm" 2>/dev/null)"
     if [[ $comm == sshd ]]; then
       pid="${path##*/}"
       printf '%s\n' "$pid"
       continue
     fi
-    ppid="$STAT_PPID"
     [[ "$ppid" =~ ^[0-9]+$ ]] || continue
-    powner="$(awk '/^Uid:/ {print $2; exit}' "/proc/$ppid/status" 2>/dev/null)"
-    [[ "$powner" == "$uid" ]] && continue
-    ancestor_is_ssh "$ppid" || continue
+    [[ "$(cat "/proc/$ppid/comm" 2>/dev/null)" == dropbear ]] || continue
     pid="${path##*/}"
     printf '%s\n' "$pid"
   done
   return 0
-}
-session_pids() {
-  local user="$1"
-  { proc_session_pids "$user"; journal_session_pids "$user"; } | awk 'NF && !seen[$0]++'
 }
 online_count() {
   local u="$1" n=0 pid
@@ -210,8 +137,7 @@ t_gb = m / 1024.0; r_mb = max(0.0, m - u_mb); r_gb = r_mb / 1024.0
 print("%.1f|%.2f|%.1f|%.2f" % (u_mb, u_gb, t_gb, r_gb))' "$used_bytes" "$total_mb" 2>/dev/null)"
   local used_mb=0.0 used_gb=0.00 total_gb=1.0 rem_gb=1.00
   if [[ -n "$calc_out" ]]; then IFS='|' read -r used_mb used_gb total_gb rem_gb <<< "$calc_out"; fi
-  local tmp_banner="/etc/issue.net.tmp.$$"
-  cat > "$tmp_banner" << BANNER
+  cat > /etc/issue.net << BANNER
 <font color="#00FFCC">================================</font><br>
 <font color="#FF9900"><b>★ PREMIUM SSH / VPN SERVER ★</b></font><br>
 <font color="#00FFCC">================================</font><br>
@@ -224,8 +150,7 @@ print("%.1f|%.2f|%.1f|%.2f" % (u_mb, u_gb, t_gb, r_gb))' "$used_bytes" "$total_m
 <font color="#333333"><b>Expired Date  : </b></font><font color="#CC6600">$exp_date</font><br>
 <font color="#00FFCC">================================</font>
 BANNER
-  chmod 644 "$tmp_banner"
-  mv -f "$tmp_banner" /etc/issue.net
+  chmod 644 /etc/issue.net
 }
 
 seed_defaults() {
@@ -280,8 +205,7 @@ DEFAULT
   done
   local latest
   latest="$(journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 200 --no-pager 2>/dev/null \
-    | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
-    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" \
+    | grep -oE "password auth succeeded for '[a-zA-Z0-9_-]+'" | sed -E "s/.*'([^']+)'/\1/" \
     | grep -v -E '^(ubuntu|root)$' | tail -n1)"
   [[ -n "$latest" ]] && update_banner "$latest"
   return 0
@@ -313,11 +237,9 @@ install_daemons() {
   purge_service_rows
   seed_defaults
   configure_banner
-write_daemon data-tracker 'HomeTunnel SSH Data Limit Tracker' "$(cat <<'DAEMON'
+  write_daemon data-tracker 'HomeTunnel SSH Data Limit Tracker' "$(cat <<'DAEMON'
 set -uo pipefail
 LIMIT_DB=/etc/ssh-limit/user_data_limits.db
-IDLE_TTL="${HT_IDLE_TTL:-300}"
-tick=0
 while true; do
   if [[ -f "$LIMIT_DB" ]]; then
     while IFS=: read -r u limit_mb used_bytes; do
@@ -338,21 +260,7 @@ while true; do
         last=${last:-0}
         if (( curr > last )); then
           echo "$curr" > "$track"
-          date +%s > "/tmp/.ht_seen_${pid}"
           curr_sum=$(( curr_sum + curr - last ))
-        else
-          seen_file="/tmp/.ht_seen_${pid}"
-          if [[ -f "$seen_file" ]]; then
-            seen="$(cat "$seen_file" 2>/dev/null || echo 0)"
-            now="$(date +%s)"
-            if (( seen > 0 && now - seen > IDLE_TTL )); then
-              kill -9 "$pid" 2>/dev/null || :
-              rm -f "$track" "$seen_file"
-              continue
-            fi
-          else
-            date +%s > "$seen_file"
-          fi
         fi
       done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u" </dev/null)"
       if (( curr_sum > 0 )); then
@@ -368,13 +276,6 @@ while true; do
       fi
     done < "$LIMIT_DB"
   fi
-  (( ++tick % 30 == 0 )) && {
-    for sf in /tmp/.ht_seen_*; do
-      [[ -f "$sf" ]] || continue
-      p="${sf##*/}"; p="${p#.ht_seen_}"
-      [[ -d "/proc/$p" ]] || rm -f "$sf" "/tmp/.ht_io_$p"
-    done
-  }
   sleep 2
 done
 DAEMON
@@ -391,7 +292,7 @@ while true; do
       pids=(); while IFS= read -r pid; do pids+=("$pid"); done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$user" </dev/null)"
       count=${#pids[@]}
       if (( count > max_dev )); then
-        for (( i=0; i<count-max_dev; i++ )); do kill -9 "${pids[$i]}" 2>/dev/null || :; done
+        for (( i=max_dev; i<count; i++ )); do kill -9 "${pids[$i]}" 2>/dev/null || :; done
       fi
     done < "$LIMIT_DB"
   fi
@@ -431,27 +332,24 @@ while true; do
 done
 DAEMON
 )"
-write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
+  write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
 set -uo pipefail
+units=(dropbear hometunnel-v6-dropbear ssh)
+args=()
+for u in "${units[@]}"; do systemctl cat "$u" >/dev/null 2>&1 && args+=(-u "$u"); done
+(( ${#args[@]} )) || args=(-u ssh)
 extract_user() {
-  journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 30 --no-pager 2>/dev/null \
-    | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
-    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | tail -n1
+  echo "$1" | grep -oE "(password auth succeeded for '|Accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
+    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | head -n1
 }
-banner_user_file=/tmp/.ht_banner_user
-last_user="$(extract_user)"
-[[ -z "$last_user" ]] && last_user="$(awk -F: '$1 != "" {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null)"
-while true; do
-  current="$(extract_user)"
-  if [[ -n "$current" && "$current" != "$(cat "$banner_user_file" 2>/dev/null)" ]]; then
-    printf '%s\n' "$current" > "$banner_user_file"
-  fi
-  u="$(cat "$banner_user_file" 2>/dev/null)"
-  [[ -z "$u" ]] && u="$last_user"
-  if [[ -n "$u" ]]; then
-    bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
-  fi
-  sleep 3
+last_user=""
+if [[ -x /usr/local/bin/ht-user-limits.sh ]]; then
+  last_user="$(journalctl "${args[@]}" -n 200 --no-pager 2>/dev/null | while IFS= read -r line; do extract_user "$line"; done | grep -v '^$' | tail -n1)"
+fi
+[[ -n "$last_user" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$last_user"
+stdbuf -oL journalctl "${args[@]}" -f -n 0 2>/dev/null | while IFS= read -r line; do
+  user_name="$(extract_user "$line")"
+  [[ -n "$user_name" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$user_name"
 done
 DAEMON
 )"
@@ -739,21 +637,6 @@ case "${1:-limits}" in
     while IFS=: read -r u _; do
       [[ -n "$u" ]] || continue
       printf '  %-16s online=%s pids=%s\n' "$u" "$(online_count "$u")" "$(session_pids "$u" | paste -sd, -)"
-    done < "$DATA_DB"
-    echo 'SSH-LIKE PROCESSES:'
-    for path in /proc/[0-9]*; do
-      comm="$(cat "$path/comm" 2>/dev/null)"
-      [[ $comm == dropbear || $comm == sshd || $comm == bash || $comm == sh ]] || continue
-      owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
-      stat_fields "$path" || continue
-      printf '  pid=%-7s ppid=%-7s uid=%-6s comm=%-12s state=%s\n' "${path##*/}" "$STAT_PPID" "$owner" "$comm" "$STAT_STATE"
-    done
-    echo 'RECENT AUTH:'
-    journal_units
-    journalctl "${JOURNAL_UNITS[@]}" -n 2000 --no-pager -o short-iso 2>/dev/null \
-      | grep -iE "password auth succeeded for|accepted (password|publickey) for" | tail -n 10 || :
-    echo 'BANNER:'
-    grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
-      | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
+    done < "$DATA_DB" ;;
   *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac

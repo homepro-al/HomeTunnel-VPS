@@ -50,11 +50,11 @@ install -m 644 "$state_dir/payloadgate.service" /etc/systemd/system/hometunnel-v
 
 cat > /etc/systemd/system/hometunnel-v6-dropbear.service <<'EOF'
 [Unit]
-Description=HomeTunnel v6 Dropbear SSH
+Description=HomeTunnel v6 loopback Dropbear SSH
 After=network.target
 
 [Service]
-ExecStart=/usr/sbin/dropbear -F -E -p 0.0.0.0:143
+ExecStart=/usr/sbin/dropbear -F -E -p 127.0.0.1:143
 Restart=on-failure
 NoNewPrivileges=true
 PrivateTmp=true
