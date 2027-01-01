@@ -213,7 +213,8 @@ DEFAULT
 
 # --- Daemon generators (installed only on explicit request) ---
 write_daemon() {
-  local name="$1" desc="$2" body="$3" path="$BIN_DIR/ht-${name}.sh" unit="$UNIT_DIR/ht-${name}.service" bash_bin
+  local name="$1" desc="$2" body="$3" bash_bin
+  local path="$BIN_DIR/ht-${name}.sh" unit="$UNIT_DIR/ht-${name}.service"
   bash_bin="$(command -v bash)"
   local new_script="#!/usr/bin/env bash"$'\n'"$body"
   local new_unit="[Unit]"$'\n'"Description=$desc"$'\n'"After=network.target dropbear.service hometunnel-v6-dropbear.service ssh.service"$'\n\n'"[Service]"$'\n'"Type=simple"$'\n'"ExecStart=$bash_bin $path"$'\n'"Restart=always"$'\n'"RestartSec=3"$'\n\n'"[Install]"$'\n'"WantedBy=multi-user.target"
@@ -354,13 +355,14 @@ DAEMON
 )"
   printf '#!/usr/bin/env bash\nexec bash /usr/local/bin/ht-user-limits.sh online "$1"\n' > "$BIN_DIR/ht-get-online-users"
   chmod 755 "$BIN_DIR/ht-get-online-users"
-  if [[ "${HT_LIMITS_DAEMON_CHANGED:-0}" == 1 ]]; then systemctl daemon-reload; fi
+  systemctl daemon-reload
   for name in data-tracker device-limiter speed-limiter live-banner; do
-    if ! systemctl is-active --quiet "ht-${name}.service" 2>/dev/null || [[ "${HT_LIMITS_DAEMON_CHANGED:-0}" == 1 ]]; then
-      systemctl enable --now "ht-${name}.service" 2>/dev/null || echo "[!] Could not enable ht-${name}.service"
-    fi
+    systemctl enable --now "ht-${name}.service" || echo "[!] Could not enable ht-${name}.service"
   done
-  echo '[+] Limit daemons installed and active.'
+  for name in data-tracker device-limiter speed-limiter live-banner; do
+    systemctl is-active --quiet "ht-${name}.service" || echo "[!] ht-${name}.service is not running"
+  done
+  echo '[+] Limit daemons installed.'
 }
 
 # --- Interactive menus ---
@@ -625,7 +627,16 @@ case "${1:-limits}" in
     echo 'HELPER CHECKSUMS:'; sha256sum "$0" /usr/local/bin/ht-user-limits.sh 2>/dev/null || :
     echo 'DAEMONS:'
     for n in data-tracker device-limiter speed-limiter live-banner; do
-      printf '  %-16s %s\n' "$n" "$(systemctl is-active "ht-${n}.service" 2>/dev/null || echo missing)"
-    done ;;
+      unit="ht-${n}.service"
+      active="$(systemctl is-active "$unit" 2>/dev/null || echo inactive)"
+      enabled="$(systemctl is-enabled "$unit" 2>/dev/null || echo disabled)"
+      [[ -f "$UNIT_DIR/$unit" ]] || enabled='no-unit-file'
+      printf '  %-16s active=%-10s enabled=%s\n' "$n" "$active" "$enabled"
+    done
+    echo 'SESSIONS:'
+    while IFS=: read -r u _; do
+      [[ -n "$u" ]] || continue
+      printf '  %-16s online=%s pids=%s\n' "$u" "$(online_count "$u")" "$(session_pids "$u" | paste -sd, -)"
+    done < "$DATA_DB" ;;
   *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
