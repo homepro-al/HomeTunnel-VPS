@@ -129,8 +129,8 @@ journal_units() {
 journal_session_pids() {
   local user="$1" pid line lc lu pids=() auth_lines
   journal_units
-  auth_lines="$(journalctl "${JOURNAL_UNITS[@]}" -n 2000 --no-pager -o short-iso 2>/dev/null \
-    | tail -n 60)"
+  auth_lines="$(journalctl "${JOURNAL_UNITS[@]}" -n 3000 --no-pager -o short-iso 2>/dev/null \
+    | tail -n 1000)"
   while IFS= read -r line; do
     lc="${line,,}"; lu="${user,,}"
     case "$lc" in
@@ -365,7 +365,7 @@ while true; do
       pids=(); while IFS= read -r pid; do pids+=("$pid"); done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$user" </dev/null)"
       count=${#pids[@]}
       if (( count > max_dev )); then
-        for (( i=max_dev; i<count; i++ )); do kill -9 "${pids[$i]}" 2>/dev/null || :; done
+        for (( i=0; i<count-max_dev; i++ )); do kill -9 "${pids[$i]}" 2>/dev/null || :; done
       fi
     done < "$LIMIT_DB"
   fi
