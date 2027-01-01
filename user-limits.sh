@@ -210,7 +210,8 @@ t_gb = m / 1024.0; r_mb = max(0.0, m - u_mb); r_gb = r_mb / 1024.0
 print("%.1f|%.2f|%.1f|%.2f" % (u_mb, u_gb, t_gb, r_gb))' "$used_bytes" "$total_mb" 2>/dev/null)"
   local used_mb=0.0 used_gb=0.00 total_gb=1.0 rem_gb=1.00
   if [[ -n "$calc_out" ]]; then IFS='|' read -r used_mb used_gb total_gb rem_gb <<< "$calc_out"; fi
-  cat > /etc/issue.net << BANNER
+  local tmp_banner="/etc/issue.net.tmp.$$"
+  cat > "$tmp_banner" << BANNER
 <font color="#00FFCC">================================</font><br>
 <font color="#FF9900"><b>★ PREMIUM SSH / VPN SERVER ★</b></font><br>
 <font color="#00FFCC">================================</font><br>
@@ -223,7 +224,8 @@ print("%.1f|%.2f|%.1f|%.2f" % (u_mb, u_gb, t_gb, r_gb))' "$used_bytes" "$total_m
 <font color="#333333"><b>Expired Date  : </b></font><font color="#CC6600">$exp_date</font><br>
 <font color="#00FFCC">================================</font>
 BANNER
-  chmod 644 /etc/issue.net
+  chmod 644 "$tmp_banner"
+  mv -f "$tmp_banner" /etc/issue.net
 }
 
 seed_defaults() {
@@ -278,7 +280,8 @@ DEFAULT
   done
   local latest
   latest="$(journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 200 --no-pager 2>/dev/null \
-    | grep -oE "password auth succeeded for '[a-zA-Z0-9_-]+'" | sed -E "s/.*'([^']+)'/\1/" \
+    | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
+    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" \
     | grep -v -E '^(ubuntu|root)$' | tail -n1)"
   [[ -n "$latest" ]] && update_banner "$latest"
   return 0
@@ -438,15 +441,29 @@ extract_user() {
   echo "$1" | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
     | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | head -n1
 }
+banner_user_file=/tmp/.ht_banner_user
+refresh_banner() {
+  local u
+  u="$(cat "$banner_user_file" 2>/dev/null)"
+  [[ -n "$u" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
+}
 last_user=""
 if [[ -x /usr/local/bin/ht-user-limits.sh ]]; then
   last_user="$(journalctl "${args[@]}" -n 200 --no-pager 2>/dev/null | while IFS= read -r line; do extract_user "$line"; done | grep -v '^$' | tail -n1)"
 fi
-[[ -n "$last_user" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$last_user"
+[[ -z "$last_user" ]] && last_user="$(awk -F: '$1 != "" {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null)"
+[[ -n "$last_user" ]] && printf '%s\n' "$last_user" > "$banner_user_file"
+refresh_banner
+( while true; do sleep 3; refresh_banner; done ) &
+refresher_pid=$!
 stdbuf -oL journalctl "${args[@]}" -f -n 0 2>/dev/null | while IFS= read -r line; do
   user_name="$(extract_user "$line")"
-  [[ -n "$user_name" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$user_name"
+  if [[ -n "$user_name" ]]; then
+    printf '%s\n' "$user_name" > "$banner_user_file"
+    refresh_banner
+  fi
 done
+kill "$refresher_pid" 2>/dev/null || :
 DAEMON
 )"
   printf '#!/usr/bin/env bash\nexec bash /usr/local/bin/ht-user-limits.sh online "$1"\n' > "$BIN_DIR/ht-get-online-users"
@@ -745,6 +762,9 @@ case "${1:-limits}" in
     echo 'RECENT AUTH:'
     journal_units
     journalctl "${JOURNAL_UNITS[@]}" -n 2000 --no-pager -o short-iso 2>/dev/null \
-      | grep -iE "password auth succeeded for|accepted (password|publickey) for" | tail -n 10 || : ;;
+      | grep -iE "password auth succeeded for|accepted (password|publickey) for" | tail -n 10 || :
+    echo 'BANNER:'
+    grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
+      | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
   *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
