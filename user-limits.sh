@@ -478,7 +478,8 @@ proto_collect() {
   proto_quota_sync
 }
 proto_status() {
-  local u="$1" store label
+  local u="$1" store label field file
+  printf '  PROTOCOL STATUS for %s:\n' "${u:-<none>}"
   for pair in \
     "wireguard-users.json:WireGuard:name" \
     "openvpn-users.json:OpenVPN:name" \
@@ -487,11 +488,13 @@ proto_status() {
     "zivpn-users.json:ZiVPN:password" \
     "xray-users.json:Xray:__nested__"; do
     store="${pair%%:*}"; label="${pair#*:}"; label="${label%%:*}"
-    local field="${pair##*:}"
-    [[ -f "$PROTO_STATE_DIR/$store" ]] || continue
+    field="${pair##*:}"
+    file="$PROTO_STATE_DIR/$store"
+    [[ -f "$file" ]] || { printf '  %-12s account=no (store missing)\n' "$label"; continue; }
     if [[ "$field" == __nested__ ]]; then
-      grep -Fq "\"$u\"" "$PROTO_STATE_DIR/$store" && printf '  %-12s account=yes\n' "$label" || printf '  %-12s account=no\n' "$label"
-    elif jq -e --arg u="$u" --arg f="$field" 'any(.[]; .[$f] == $u)' "$PROTO_STATE_DIR/$store" >/dev/null 2>&1; then
+      grep -Fq "\"$u\"" "$file" && printf '  %-12s account=yes\n' "$label" || printf '  %-12s account=no\n' "$label"
+    elif jq -e --arg u="$u" --arg f="$field" 'any(.[]; .[$f] == $u)' "$file" >/dev/null 2>&1 \
+      || grep -Eq "\"$field\"[[:space:]]*:[[:space:]]*\"$u\"" "$file"; then
       printf '  %-12s account=yes\n' "$label"
     else
       printf '  %-12s account=no\n' "$label"
@@ -1395,7 +1398,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v39 (show TCP ovpn profile)' ;;
+  version) echo 'HomeTunnel user-limits v40 (explicit protocol status + all-protocol menu creation)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
