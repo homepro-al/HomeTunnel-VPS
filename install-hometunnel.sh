@@ -293,6 +293,15 @@ bash "$script_dir/xray-install.sh"
 
 note 'Enabling all installed HomeTunnel services for this boot and subsequent boots'
 bash "$script_dir/refresh-menu-v6.sh"
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  ufw allow 143/tcp >/dev/null 2>&1 || :
+fi
+# Install SSH user limits, live banner, stale-tunnel cleaner and their daemons
+# automatically so fresh VPS installs need no manual follow-up step.
+if [[ -f "$script_dir/user-limits.sh" ]]; then
+  note 'Installing SSH user limits, live banner and limit daemons'
+  bash "$script_dir/user-limits.sh" install
+fi
 if [[ $cert_file == /etc/letsencrypt/live/* ]]; then
   systemctl enable --now certbot.timer
 fi
