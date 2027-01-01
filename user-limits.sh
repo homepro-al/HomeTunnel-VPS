@@ -614,9 +614,10 @@ proto_cred_get() {
   jq -r --arg u "$u" --arg p "$proto" '.[$u][$p] // empty' "$state/protocol-credentials.json" 2>/dev/null || :
 }
 proto_head() {
-  printf '\n--------------------------------------------------------------\n'
+  local rule='--------------------------------------------------------------'
+  printf '\n%s\n' "$rule"
   printf '%s\n' "$1"
-  printf '--------------------------------------------------------------\n'
+  printf '%s\n' "$rule"
 }
 # Show every installed protocol's connection details for one user, one block each.
 proto_show_all() {
