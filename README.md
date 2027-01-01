@@ -52,10 +52,10 @@ bash ./install-hometunnel.sh
 
 Open the menu with the `menu` command.
 
-## SSH User Limits (menu option 16)
+## SSH User Limits (integrated into menu 01)
 
-Option 16 (`user-limits.sh`) adds per-user SSH limits without changing the default installation:
+Creating an SSH account in **01 → 1** asks for device limit, data quota (GB) and speed limit (Mbps) alongside username, password and validity. These are enforced by background daemons (`user-limits.sh`) that support both Dropbear (`hometunnel-v6-dropbear`) and OpenSSH sessions, and drive a live HTML `/etc/issue.net` banner (enabled for both SSH daemons).
 
-- Device limit, data quota with background accounting, speed limit (`tc`), expiry, online counter, live HTML `/etc/issue.net` banner, user manager (add / delete / renew / expiry) and a full user status table.
-- Databases live in `/etc/ssh-limit/*.db` so existing Home VPN Manager data is preserved.
-- Enable the background daemons from **16 → 4** (or `bash /usr/local/bin/ht-user-limits.sh install`); they support both Dropbear and OpenSSH sessions.
+- **01 → 6** edits an existing account's device / data / speed limits.
+- **01 → 7** shows the full user status table (online count, used data, quota, remaining, speed, expiry).
+- Limits are stored in `/etc/hometunnel-v6/ssh-users.json` and applied to `/etc/ssh-limit/*.db` (compatible with an existing Home VPN Manager setup). The daemons are installed automatically on the first account creation or via `bash /usr/local/bin/ht-user-limits.sh install`.

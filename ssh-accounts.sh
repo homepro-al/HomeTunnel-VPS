@@ -101,6 +101,30 @@ delete_system_account() {
 }
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+limits_helper="$script_dir/user-limits.sh"
+
+ensure_limit_daemons() {
+  [[ -f "$limits_helper" ]] || { echo 'v6 SSH limits: helper missing; limits not applied' >&2; return 1; }
+  bash "$limits_helper" install >/dev/null
+}
+apply_user_limits() {
+  local name="$1" dev="$2" gb="$3" speed="$4"
+  ensure_limit_daemons || return 0
+  bash "$limits_helper" set-limits "$name" "$dev" "$gb" "$speed" >/dev/null
+}
+clear_user_limits() {
+  [[ -f "$limits_helper" ]] || return 0
+  bash "$limits_helper" remove-user "$1" >/dev/null 2>&1 || :
+}
+prompt_user_limits() {
+  local input
+  read -r -p "Device limit for $1 [1]: " input
+  device_limit="${input:-1}"; [[ $device_limit =~ ^[0-9]+$ ]] && ((device_limit >= 1)) || device_limit=1
+  read -r -p "Data quota in GB for $1 [5]: " input
+  quota_gb="${input:-5}"; [[ $quota_gb =~ ^[0-9]+([.][0-9]+)?$ ]] || quota_gb=5
+  read -r -p "Speed limit in Mbps for $1 (0 = unlimited) [0]: " input
+  speed_mbps="${input:-0}"; [[ $speed_mbps =~ ^[0-9]+$ ]] || speed_mbps=0
+}
 # The account lock also serializes certificate metadata writers.
 typed_store="$(python3 "$script_dir/ssh-account-types.py" "$store")" || die 'cannot safely determine account types'
 certificate_account() { jq -e --arg name "$1" '.[] | select(.name == $name and .accountType == "certificate")' <<<"$typed_store" >/dev/null; }
@@ -127,14 +151,15 @@ case "$action" in
     fi
     exec "$0" "$delete_action" "${names[$((selection-1))]}"
     ;;
-  create|create-certificate|renew|renew-certificate|delete|delete-certificate|cleanup) ;;
-  *) die "unsupported action (use create, renew, delete, list, choose-delete, certificate variants, or cleanup)" ;;
+  create|create-certificate|renew|renew-certificate|delete|delete-certificate|limits|cleanup) ;;
+  *) die "unsupported action (use create, renew, delete, limits, list, choose-delete, certificate variants, or cleanup)" ;;
 esac
 
 if [[ "$action" == "cleanup" ]]; then
   today="$(date -u +%F)"
   while IFS= read -r expired; do
     if delete_system_account "$expired"; then
+      clear_user_limits "$expired"
       commit "$(jq --arg name "$expired" '[.[] | select(.name != $name)]' "$store")"
     else
       echo "Could not delete expired account $expired; retained its managed record." >&2
@@ -176,7 +201,20 @@ case "$action" in
       die "account creation failed and was rolled back"
     fi
     account_type=password; [[ $action != create-certificate ]] || account_type=certificate
-    commit "$(jq --arg name "$user" --arg expiry "$expiry" --arg kind "$account_type" '. + [{name:$name,expiresAt:$expiry,accountType:$kind}]' "$store")"
+    if [[ $action == create ]]; then
+      prompt_user_limits "$user"
+      record="$(jq -n --arg name "$user" --arg expiry "$expiry" --arg kind "$account_type" \
+        --arg dev "$device_limit" --arg gb "$quota_gb" --arg speed "$speed_mbps" \
+        '{name:$name,expiresAt:$expiry,accountType:$kind,deviceLimit:$dev,quotaGb:$gb,speedMbps:$speed}')"
+    else
+      record="$(jq -n --arg name "$user" --arg expiry "$expiry" --arg kind "$account_type" \
+        '{name:$name,expiresAt:$expiry,accountType:$kind}')"
+    fi
+    commit "$(jq --argjson rec "$record" '. + [$rec]' "$store")"
+    if [[ $action == create ]]; then
+      ensure_limit_daemons || echo 'Warning: limit daemons could not be started; run option 06 -> 06 later.' >&2
+      apply_user_limits "$user" "$device_limit" "$quota_gb" "$speed_mbps" || echo 'Warning: limits could not be applied.' >&2
+    fi
     if [[ $action == create-certificate ]]; then
       unset password hash
       echo "Created certificate account identity: $user (no customer password)."
@@ -192,6 +230,8 @@ case "$action" in
     printf '  %bUsername%b   : %b%s%b\n' "$WHITE" "$NC" "$YELLOW" "$user" "$NC"
     printf '  %bPassword%b   : %b%s%b\n' "$WHITE" "$NC" "$YELLOW" "$password" "$NC"
     printf '  %bExpiry%b     : %b%s%b\n' "$WHITE" "$NC" "$YELLOW" "$expiry" "$NC"
+    printf '  %bDevice limit%b: %s   %bData quota%b: %s GB   %bSpeed%b: %s Mbps\n' \
+      "$WHITE" "$NC" "$device_limit" "$WHITE" "$NC" "$quota_gb" "$WHITE" "$NC" "${speed_mbps:-0}"
     printf '%b--------------------------------------------------------------%b\n' "$CYAN" "$NC"
     printf '  SSH Port   : 22, 143\n  Dropbear   : 143 (local)\n  SSL/TLS    : 443\n  SSL/WS     : 443\n  WebSocket  : 80, 8080, 8880, 2082, 2086\n  SlowDNS    : 53/UDP\n  UDP Custom : 50001-65535 (UDP)\n  SocksIP UDP: 1195-3999 (UDP)\n'
     if [[ -s "$state_dir/hcr.env" ]] || systemctl cat hometunnel-hcr.service >/dev/null 2>&1; then
@@ -230,11 +270,28 @@ case "$action" in
     expiry="$(date -u -d "$base +$days days" +%F)"
     chage -E "$expiry" "$user"
     commit "$(jq --arg name "$user" --arg expiry "$expiry" 'map(if .name == $name then .expiresAt=$expiry else . end)' "$store")"
+    ensure_limit_daemons || :
     ;;
   delete|delete-certificate)
     managed "$user" || die "account is not v6-managed"
     delete_system_account "$user" || die "could not delete account; its managed record was retained"
+    clear_user_limits "$user"
     commit "$(jq --arg name "$user" '[.[] | select(.name != $name)]' "$store")"
+    ;;
+  limits)
+    managed "$user" || die "account is not v6-managed"
+    if certificate_account "$user"; then die 'certificate account: use App Certificate Accounts'; fi
+    cur_dev= cur_gb= cur_speed=
+    cur_dev="$(jq -r --arg name "$user" '.[] | select(.name == $name) | .deviceLimit // "1"' "$store")"
+    cur_gb="$(jq -r --arg name "$user" '.[] | select(.name == $name) | .quotaGb // "5"' "$store")"
+    cur_speed="$(jq -r --arg name "$user" '.[] | select(.name == $name) | .speedMbps // "0"' "$store")"
+    printf 'Current limits for %s: devices=%s, quota=%s GB, speed=%s Mbps\n' "$user" "$cur_dev" "$cur_gb" "$cur_speed"
+    prompt_user_limits "$user"
+    ensure_limit_daemons || :
+    apply_user_limits "$user" "$device_limit" "$quota_gb" "$speed_mbps" || die 'could not apply user limits'
+    commit "$(jq --arg name "$user" --arg dev "$device_limit" --arg gb "$quota_gb" --arg speed "$speed_mbps" \
+      'map(if .name == $name then .deviceLimit=$dev | .quotaGb=$gb | .speedMbps=$speed else . end)' "$store")"
+    echo "Limits updated for $user."
     ;;
 esac
 case "$action" in

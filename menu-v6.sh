@@ -369,9 +369,9 @@ protocol_logs_menu() {
 
 ssh_menu() {
   while true; do
-    clear; menu_title 'MANAGE SSH ACCOUNTS'; item 1 'Create SSH account'; item 2 'Renew SSH account'; item 3 'Delete SSH account'; item 4 'List SSH accounts'; item 5 'App certificate accounts'; back_item
+    clear; menu_title 'MANAGE SSH ACCOUNTS'; item 1 'Create SSH account (with device / data / speed limits)'; item 2 'Renew SSH account'; item 3 'Delete SSH account'; item 4 'List SSH accounts'; item 5 'App certificate accounts'; item 6 'Edit user limits (device / data / speed)'; item 7 'SSH users full status (limits / online / banner)'; back_item
     read_menu_option x '  ► Option: ' || return
-    case "$x" in 1) ask_account; bash "$script_dir/ssh-accounts.sh" create "$account" "$validity"; pause;; 2) if pick_ssh_account password; then read -r -p 'Validity (days): ' validity; bash "$script_dir/ssh-accounts.sh" renew "$account" "$validity"; pause; fi;; 3) if pick_ssh_account password; then bash "$script_dir/ssh-accounts.sh" delete "$account"; pause; fi;; 4) bash "$script_dir/ssh-accounts.sh" list; pause;; 5) app_cert_menu;; 0) return;; *) echo 'Invalid option.'; sleep 1;; esac
+    case "$x" in 1) ask_account; bash "$script_dir/ssh-accounts.sh" create "$account" "$validity"; pause;; 2) if pick_ssh_account password; then read -r -p 'Validity (days): ' validity; bash "$script_dir/ssh-accounts.sh" renew "$account" "$validity"; pause; fi;; 3) if pick_ssh_account password; then bash "$script_dir/ssh-accounts.sh" delete "$account"; pause; fi;; 4) bash "$script_dir/ssh-accounts.sh" list; pause;; 5) app_cert_menu;; 6) if pick_ssh_account password; then bash "$script_dir/ssh-accounts.sh" limits "$account"; pause; fi;; 7) bash "$script_dir/user-limits.sh" status; pause;; 0) return;; *) echo 'Invalid option.'; sleep 1;; esac
   done
 }
 
@@ -516,7 +516,6 @@ while true; do
   item 13 'Reboot server'
   item 14 'Configure optional protocols (Slipstream / MasterDNS / ICMP)'
   item 15 'Home Tunnel app details (connection summary)'
-  item 16 'SSH User Limits (device / data / speed / live banner)'
   printf '  [%b00%b] %bExit%b\n' "$RED" "$NC" "$BOLD" "$NC"
   echo
   read_menu_option choice '  ► Select an option: ' || exit 0
@@ -536,7 +535,6 @@ while true; do
     13) read -r -p 'Reboot the server now? [y/N] ' confirm; [[ "$confirm" =~ ^[Yy]$ ]] && reboot ;;
     14) optional_protocols_menu ;;
     15) home_tunnel_app_summary; pause ;;
-    16) bash "$script_dir/user-limits.sh" menu ;;
     0) exit 0 ;;
     *) echo 'Invalid option.'; sleep 1 ;;
   esac

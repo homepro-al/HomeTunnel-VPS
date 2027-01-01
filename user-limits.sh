@@ -34,6 +34,15 @@ db_put() {
   chmod 644 "$tmp"
   mv -f "$tmp" "$db"
 }
+db_del() {
+  local db="$1" user="$2" tmp
+  valid_user "$user" || return 1
+  [[ -f "$db" ]] || return 0
+  tmp="$(mktemp "${db}.XXXXXX")" || return 1
+  awk -F: -v u="$user" '$1 != u' "$db" > "$tmp" 2>/dev/null || :
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$db"
+}
 user_list() {
   ensure_dbs
   awk -F: '$1 != "" && $1 != "root" && $1 != "ubuntu" && $1 != "nobody" {print $1}' "$DATA_DB" 2>/dev/null | sort -u
@@ -59,7 +68,8 @@ speed_text() {
 }
 used_mb_of() { local b; b="$(db_field "$1" 3 "$DATA_DB")"; [[ "$b" =~ ^[0-9]+$ ]] || b=0; echo "$(( b / 1048576 ))"; }
 
-# Active SSH session PIDs for a user, supporting both Dropbear and OpenSSH.
+# Active SSH session PIDs for a user: Dropbear (incl. hometunnel-v6-dropbear)
+# and OpenSSH ([net] child). One PID per connection so device counts stay accurate.
 session_pids() {
   local user="$1" pid pids=() seen=() found=0
   if command -v journalctl >/dev/null 2>&1; then
@@ -67,14 +77,15 @@ session_pids() {
       [[ "$pid" =~ ^[0-9]+$ ]] || continue
       [[ -d "/proc/$pid" ]] || continue
       pids+=("$pid"); found=1
-    done <<< "$(journalctl -u dropbear -n 500 --no-pager 2>/dev/null \
+    done <<< "$(journalctl -u dropbear -u hometunnel-v6-dropbear -n 800 --no-pager 2>/dev/null \
       | grep -iE "password auth succeeded for '$user'" \
-      | grep -oE 'dropbear\[[0-9]+\]' | tr -d 'dropbear[]' | sort -u)"
+      | grep -oE '(dropbear|hometunnel-v6-dropbear)\[[0-9]+\]:' \
+      | grep -oE '[0-9]+' | sort -u)"
   fi
   if command -v ps >/dev/null 2>&1; then
     while IFS=' ' read -r pid owner cmd; do
       [[ "$pid" =~ ^[0-9]+$ && "$owner" == "$user" ]] || continue
-      [[ "$cmd" == *sshd:* ]] || continue
+      [[ "$cmd" == *"sshd: $user [net]"* ]] || continue
       pids+=("$pid"); found=1
     done <<< "$(ps -eo pid=,user=,args= 2>/dev/null)"
   fi
@@ -134,32 +145,80 @@ BANNER
   chmod 644 /etc/issue.net
 }
 
+seed_defaults() {
+  ensure_dbs
+  local u d q s
+  while IFS= read -r u; do
+    [[ -n "$u" ]] || continue
+    system_user "$u" || continue
+    d="$(db_field "$u" 2 "$LIMIT_DB")"; [[ "$d" =~ ^[0-9]+$ ]] || db_put "$LIMIT_DB" "$u" "$u:1"
+    q="$(db_field "$u" 2 "$DATA_DB")"; [[ "$q" =~ ^[0-9]+$ ]] || db_put "$DATA_DB" "$u" "$u:5120:0"
+    s="$(db_field "$u" 2 "$SPEED_DB")"; [[ "$s" =~ ^[0-9]+$ ]] || db_put "$SPEED_DB" "$u" "$u:0"
+  done <<< "$(list_all_users)"
+  return 0
+}
+configure_banner() {
+  [[ $EUID -eq 0 ]] || return 1
+  [[ -f /etc/issue.net ]] || cat > /etc/issue.net <<'DEFAULT'
+<font color="#00FFCC">================================</font><br>
+<font color="#FF9900"><b>★ PREMIUM SSH / VPN SERVER ★</b></font><br>
+<font color="#00FFCC">================================</font>
+DEFAULT
+  chmod 644 /etc/issue.net
+  mkdir -p /etc/ssh/sshd_config.d
+  local sshd_dropin=/etc/ssh/sshd_config.d/99-hometunnel-banner.conf
+  if [[ "$(cat "$sshd_dropin" 2>/dev/null)" != 'Banner /etc/issue.net' ]]; then
+    printf 'Banner /etc/issue.net\n' > "$sshd_dropin"
+    if systemctl is-active --quiet ssh 2>/dev/null; then
+      sshd -t 2>/dev/null && systemctl reload ssh 2>/dev/null || :
+    fi
+  fi
+  local unit port dropin expected
+  for unit in hometunnel-v6-dropbear dropbear; do
+    systemctl cat "$unit" >/dev/null 2>&1 || continue
+    port="$(systemctl cat "$unit" 2>/dev/null | sed -nE 's/.*ExecStart=.*-p ([^ ]+).*/\1/p' | head -n1)"
+    [[ -n "$port" ]] || port=143
+    dropin="/etc/systemd/system/${unit}.service.d/99-hometunnel-banner.conf"
+    expected="[Service]"$'\n'"ExecStart="$'\n'"ExecStart=/usr/sbin/dropbear -F -E -p ${port} -b /etc/issue.net"
+    mkdir -p "/etc/systemd/system/${unit}.service.d"
+    if [[ "$(cat "$dropin" 2>/dev/null)" != "$expected" ]]; then
+      printf '%s\n' "$expected" > "$dropin"
+      systemctl daemon-reload
+      systemctl restart "$unit" 2>/dev/null || :
+    fi
+  done
+  local latest
+  latest="$(journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 200 --no-pager 2>/dev/null \
+    | grep -oE "password auth succeeded for '[a-zA-Z0-9_-]+'" | sed -E "s/.*'([^']+)'/\1/" \
+    | grep -v -E '^(ubuntu|root)$' | tail -n1)"
+  [[ -n "$latest" ]] && update_banner "$latest"
+  return 0
+}
+
 # --- Daemon generators (installed only on explicit request) ---
 write_daemon() {
   local name="$1" desc="$2" body="$3" path="$BIN_DIR/ht-${name}.sh" unit="$UNIT_DIR/ht-${name}.service" bash_bin
   bash_bin="$(command -v bash)"
-  printf '#!/usr/bin/env bash\n%s\n' "$body" > "$path"
-  chmod 755 "$path"
-  cat > "$unit" << UNIT
-[Unit]
-Description=$desc
-After=network.target dropbear.service ssh.service
-
-[Service]
-Type=simple
-ExecStart=$bash_bin $path
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-UNIT
+  local new_script="#!/usr/bin/env bash"$'\n'"$body"
+  local new_unit="[Unit]"$'\n'"Description=$desc"$'\n'"After=network.target dropbear.service hometunnel-v6-dropbear.service ssh.service"$'\n\n'"[Service]"$'\n'"Type=simple"$'\n'"ExecStart=$bash_bin $path"$'\n'"Restart=always"$'\n'"RestartSec=3"$'\n\n'"[Install]"$'\n'"WantedBy=multi-user.target"
+  if [[ "$(cat "$path" 2>/dev/null)" != "$new_script" ]]; then
+    printf '%s\n' "$new_script" > "$path"
+    chmod 755 "$path"
+    HT_LIMITS_DAEMON_CHANGED=1
+  fi
+  if [[ "$(cat "$unit" 2>/dev/null)" != "$new_unit" ]]; then
+    printf '%s\n' "$new_unit" > "$unit"
+    HT_LIMITS_DAEMON_CHANGED=1
+  fi
 }
 install_daemons() {
   [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; return 1; }
+  HT_LIMITS_DAEMON_CHANGED=0
   ensure_dbs
   install -m 755 "${BASH_SOURCE[0]}" "$BIN_DIR/ht-user-limits.sh"
   echo '[*] Installing HomeTunnel SSH limit daemons...'
+  seed_defaults
+  configure_banner
   write_daemon data-tracker 'HomeTunnel SSH Data Limit Tracker' "$(cat <<'DAEMON'
 set -uo pipefail
 LIMIT_DB=/etc/ssh-limit/user_data_limits.db
@@ -170,7 +229,7 @@ while true; do
       [[ "$u" == "root" || "$u" == "ubuntu" ]] && continue
       limit_mb=${limit_mb:-5120}; used_bytes=${used_bytes:-0}
       if (( used_bytes / 1048576 < limit_mb )); then
-        [[ "$(passwd -S "$u" 2>/dev/null | awk '{print $2}')" == "L" ]] && passwd -u "$u" >/dev/null 2>&1 || :
+        [[ "$(passwd -S "$u" </dev/null 2>/dev/null | awk '{print $2}')" == "L" ]] && passwd -u "$u" </dev/null >/dev/null 2>&1 || :
       fi
       curr_sum=0
       while IFS= read -r pid; do
@@ -185,7 +244,7 @@ while true; do
           echo "$curr" > "$track"
           curr_sum=$(( curr_sum + curr - last ))
         fi
-      done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u")"
+      done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u" </dev/null)"
       if (( curr_sum > 0 )); then
         used_bytes=$(( used_bytes + curr_sum ))
         tmp="$(mktemp "${LIMIT_DB}.XXXXXX")"
@@ -193,8 +252,8 @@ while true; do
         mv -f "$tmp" "$LIMIT_DB"
         used_mb=$(( used_bytes / 1048576 ))
         if (( used_mb >= limit_mb )); then
-          while IFS= read -r pid; do kill -9 "$pid" 2>/dev/null || :; done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u")"
-          passwd -l "$u" >/dev/null 2>&1 || :
+          while IFS= read -r pid; do kill -9 "$pid" 2>/dev/null || :; done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u" </dev/null)"
+          passwd -l "$u" </dev/null >/dev/null 2>&1 || :
         fi
       fi
     done < "$LIMIT_DB"
@@ -212,7 +271,7 @@ while true; do
       [[ -z "$user" || "$user" =~ ^# ]] && continue
       [[ "$user" == "root" || "$user" == "ubuntu" ]] && continue
       max_dev=${max_dev:-1}
-      pids=(); while IFS= read -r pid; do pids+=("$pid"); done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$user")"
+      pids=(); while IFS= read -r pid; do pids+=("$pid"); done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$user" </dev/null)"
       count=${#pids[@]}
       if (( count > max_dev )); then
         for (( i=max_dev; i<count; i++ )); do kill -9 "${pids[$i]}" 2>/dev/null || :; done
@@ -235,7 +294,7 @@ while true; do
     while IFS=: read -r user speed_mbps; do
       [[ -z "$user" || "$user" =~ ^# || "$user" == "root" || "$user" == "ubuntu" ]] && continue
       [[ "$speed_mbps" =~ ^[0-9]+$ ]] && (( speed_mbps > 0 )) || continue
-      online="$(bash /usr/local/bin/ht-user-limits.sh online "$user")"
+      online="$(bash /usr/local/bin/ht-user-limits.sh online "$user" </dev/null)"
       if (( online > 0 )); then target="$speed_mbps"; break; fi
     done < "$SPEED_DB"
     if (( target > 0 )); then
@@ -255,35 +314,36 @@ while true; do
 done
 DAEMON
 )"
-  write_daemon live-banner 'HomeTunnel Dropbear Live Dynamic Banner' "$(cat <<'DAEMON'
+  write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
 set -uo pipefail
-LIMIT_DB=/etc/ssh-limit/user_limits.db
+units=(dropbear hometunnel-v6-dropbear ssh)
+args=()
+for u in "${units[@]}"; do systemctl cat "$u" >/dev/null 2>&1 && args+=(-u "$u"); done
+(( ${#args[@]} )) || args=(-u ssh)
+extract_user() {
+  echo "$1" | grep -oE "(password auth succeeded for '|Accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
+    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | head -n1
+}
 last_user=""
 if [[ -x /usr/local/bin/ht-user-limits.sh ]]; then
-  for svc in dropbear ssh; do
-    u="$(journalctl -u "$svc" -n 30 --no-pager 2>/dev/null | grep -oE "(password auth succeeded for '|Accepted password for )[a-zA-Z0-9_-]+" | awk -F"'" '{print $2}' | grep -v -E '^(ubuntu|root)$' | tail -n1)"
-    [[ -n "$u" ]] && last_user="$u" && break
-  done
+  last_user="$(journalctl "${args[@]}" -n 200 --no-pager 2>/dev/null | while IFS= read -r line; do extract_user "$line"; done | grep -v '^$' | tail -n1)"
 fi
 [[ -n "$last_user" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$last_user"
-for svc in dropbear ssh; do
-  stdbuf -oL journalctl -u "$svc" -f -n 0 2>/dev/null | while IFS= read -r line; do
-    if echo "$line" | grep -qE "(password auth succeeded|Accepted password)"; then
-      user_name="$(echo "$line" | grep -oE "'[a-zA-Z0-9_-]+'" | tr -d "'" | grep -v -E '^(ubuntu|root)$' | head -n1)"
-      [[ -n "$user_name" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$user_name"
-    fi
-  done &
+stdbuf -oL journalctl "${args[@]}" -f -n 0 2>/dev/null | while IFS= read -r line; do
+  user_name="$(extract_user "$line")"
+  [[ -n "$user_name" ]] && bash /usr/local/bin/ht-user-limits.sh set-banner "$user_name"
 done
-wait
 DAEMON
 )"
   printf '#!/usr/bin/env bash\nexec bash /usr/local/bin/ht-user-limits.sh online "$1"\n' > "$BIN_DIR/ht-get-online-users"
   chmod 755 "$BIN_DIR/ht-get-online-users"
-  systemctl daemon-reload
+  if [[ "${HT_LIMITS_DAEMON_CHANGED:-0}" == 1 ]]; then systemctl daemon-reload; fi
   for name in data-tracker device-limiter speed-limiter live-banner; do
-    systemctl enable --now "ht-${name}.service" 2>/dev/null || echo "[!] Could not enable ht-${name}.service"
+    if ! systemctl is-active --quiet "ht-${name}.service" 2>/dev/null || [[ "${HT_LIMITS_DAEMON_CHANGED:-0}" == 1 ]]; then
+      systemctl enable --now "ht-${name}.service" 2>/dev/null || echo "[!] Could not enable ht-${name}.service"
+    fi
   done
-  echo '[+] Limit daemons installed and started.'
+  echo '[+] Limit daemons installed and active.'
 }
 
 # --- Interactive menus ---
@@ -446,12 +506,12 @@ user_manager_menu() {
         u="$selected_user"
         read -r -p "  Delete '$u' and all its sessions? [y/N] " confirm
         if [[ "$confirm" =~ ^[Yy]$ ]]; then
-          passwd -l "$u" >/dev/null 2>&1 || :
+          passwd -l "$u" </dev/null >/dev/null 2>&1 || :
           pkill -9 -u "$u" 2>/dev/null || :
           userdel -f -r "$u" 2>/dev/null || :
-          db_put "$LIMIT_DB" "$u" ''
-          db_put "$DATA_DB" "$u" ''
-          db_put "$SPEED_DB" "$u" ''
+          db_del "$LIMIT_DB" "$u"
+          db_del "$DATA_DB" "$u"
+          db_del "$SPEED_DB" "$u"
           echo -e "${GREEN}User '$u' removed.${PLAIN}"
         fi
         pause_ ;;
@@ -478,42 +538,39 @@ user_manager_menu() {
   done
 }
 
-limits_menu() {
-  local p
-  while true; do
-    clear
-    echo "${RED}=====================================================${PLAIN}"
-    echo "      ${YELLOW}★ SSH USER LIMITS (DEV / DATA / SPEED) ★${PLAIN}"
-    echo "${RED}=====================================================${PLAIN}"
-    echo '  [1] Manage user limits (device / data / speed / expiry)'
-    echo '  [2] VPN users full status'
-    echo '  [3] User manager (add / delete / renew / expiry)'
-    echo '  [4] Install / refresh limit daemons (live banner / tracker)'
-    echo '  [5] Show SSH banner (/etc/issue.net)'
-    echo '  [0] Back'
-    echo "${RED}=====================================================${PLAIN}"
-    read -r -p '  ► Select option [0-5]: ' p || return
-    case "$p" in
-      1) limits_status_menu ;;
-      2) users_full_status ;;
-      3) user_manager_menu ;;
-      4) install_daemons; pause_ ;;
-      5) clear; echo "${YELLOW}=== SSH BANNER (/etc/issue.net) ===${PLAIN}"; cat /etc/issue.net 2>/dev/null || echo 'No banner file found.'; pause_ ;;
-      0) return ;;
-      *) sleep 1 ;;
-    esac
-  done
+set_user_limits() {
+  local u="$1" dev="${2:-1}" gb="${3:-5}" speed="${4:-0}" mb cur_used
+  valid_user "$u" || return 1
+  [[ "$dev" =~ ^[0-9]+$ ]] || dev=1
+  [[ "$gb" =~ ^[0-9]+([.][0-9]+)?$ ]] || gb=5
+  [[ "$speed" =~ ^[0-9]+$ ]] || speed=0
+  mb="$(awk -v q="$gb" 'BEGIN {printf "%.0f", q * 1024}')"; (( mb < 1 )) && mb=1
+  cur_used="$(db_field "$u" 3 "$DATA_DB")"; [[ "$cur_used" =~ ^[0-9]+$ ]] || cur_used=0
+  db_put "$LIMIT_DB" "$u" "$u:$dev"
+  db_put "$DATA_DB" "$u" "$u:$mb:$cur_used"
+  db_put "$SPEED_DB" "$u" "$u:$speed"
+  (( cur_used / 1048576 < mb )) && passwd -u "$u" >/dev/null 2>&1 || :
+  update_banner "$u"
+}
+remove_user_records() {
+  local u="$1"
+  db_del "$LIMIT_DB" "$u"
+  db_del "$DATA_DB" "$u"
+  db_del "$SPEED_DB" "$u"
 }
 
-case "${1:-menu}" in
-  menu) limits_menu ;;
+case "${1:-limits}" in
   install) install_daemons ;;
-  limits) limits_status_menu ;;
+  limits|menu) limits_status_menu ;;
   status) users_full_status ;;
   users) user_manager_menu ;;
+  seed) seed_defaults ;;
+  configure-banner) configure_banner ;;
+  set-limits) set_user_limits "${2:-}" "${3:-}" "${4:-}" "${5:-}" ;;
+  remove-user) remove_user_records "${2:-}" ;;
   online) online_count "${2:-}" ;;
   session-pids) session_pids "${2:-}" ;;
   set-banner) update_banner "${2:-}" ;;
   banner) cat /etc/issue.net 2>/dev/null || echo 'No banner file found.' ;;
-  *) echo "Usage: $0 {menu|install|limits|status|users|online USER|set-banner USER|banner}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {install|limits|status|users|seed|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner}" >&2; exit 1 ;;
 esac
