@@ -595,83 +595,136 @@ proto_enable_logs() {
   fi
 }
 
+proto_cred_set() {
+  local state="$1" u="$2" proto="$3" val="$4" tmp
+  [[ -n "$val" ]] || return 0
+  [[ -f "$state/protocol-credentials.json" ]] || printf '{}\n' > "$state/protocol-credentials.json"
+  chmod 600 "$state/protocol-credentials.json"
+  tmp="$(mktemp "$state/.cred.XXXXXX")"
+  if jq --arg u "$u" --arg p "$proto" --arg v "$val" '.[$u] = ((.[$u] // {}) + {($p): $v})' \
+      "$state/protocol-credentials.json" > "$tmp"; then
+    mv -f "$tmp" "$state/protocol-credentials.json"
+  else
+    rm -f "$tmp"
+  fi
+}
+proto_cred_get() {
+  local state="$1" u="$2" proto="$3"
+  [[ -f "$state/protocol-credentials.json" ]] || return 0
+  jq -r --arg u "$u" --arg p "$proto" '.[$u][$p] // empty' "$state/protocol-credentials.json" 2>/dev/null || :
+}
+proto_head() {
+  printf '\n--------------------------------------------------------------\n'
+  printf '%s\n' "$1"
+  printf '--------------------------------------------------------------\n'
+}
+# Show every installed protocol's connection details for one user, one block each.
+proto_show_all() {
+  local u="$1" state="$PROTO_STATE_DIR" domain line pass obfs cfg
+  valid_user "$u" || { echo 'invalid username' >&2; return 1; }
+  domain="${V6_DOMAIN:-$(jq -r '.primaryDomain // empty' "$state/routes.json" 2>/dev/null || true)}"
+  echo '=============================================================='
+  echo " ALL-PROTOCOL INFO : $u"
+  echo '=============================================================='
+  echo " Shared limits : $(db_field "$u" 2 "$LIMIT_DB") device(s), $(awk -v b="$(db_field "$u" 2 "$DATA_DB")" 'BEGIN {printf "%.2f", b/1024}') GB, $(speed_text "$u")"
+  if [[ -f "$state/hysteria2-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria2-users.json" >/dev/null 2>&1; then
+    proto_head '[1] HYSTERIA 2  (UDP 443)'
+    echo "  Host : ${domain:-<domain>}"
+    line="$(cat "/etc/hysteria2/clients/$u.uri" 2>/dev/null || true)"
+    [[ -z "$line" ]] && line="$(bash "$LIB_DIR/hysteria2-accounts.sh" uri "$u" 2>/dev/null || true)"
+    echo "  URI  : $line"
+  fi
+  if [[ -f "$state/hysteria1-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria1-users.json" >/dev/null 2>&1; then
+    proto_head '[2] HYSTERIA 1  (UDP 20000-50000)'
+    pass="$(jq -r --arg n "$u" '.[] | select(.name == $n) | .password // empty' "$state/hysteria1-users.json" 2>/dev/null || true)"
+    [[ -z "$pass" ]] && pass="$(proto_cred_get "$state" "$u" hysteria1)"
+    obfs="$(jq -r '.inbounds[0].obfs // empty' /etc/hysteria1/config.json 2>/dev/null || true)"
+    echo "  Host : ${domain:-<domain>}"
+    echo "  Auth : $pass"
+    echo "  Obfs : ${obfs:-${V6_HYSTERIA1_OBFS:-frEddxx}}"
+  fi
+  if [[ -f "$state/wireguard-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/wireguard-users.json" >/dev/null 2>&1; then
+    proto_head '[3] WIREGUARD  (UDP)'
+    echo "  Config : /etc/wireguard/clients/$u.conf"
+    [[ -f "/etc/wireguard/clients/$u.conf" ]] && grep -E '^(Address|DNS|Endpoint) = ' "/etc/wireguard/clients/$u.conf" | sed 's/^/  /'
+  fi
+  if [[ -f "$state/openvpn-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/openvpn-users.json" >/dev/null 2>&1; then
+    proto_head '[4] OPENVPN  (UDP/TCP 1194)'
+    pass="$(proto_cred_get "$state" "$u" openvpn)"
+    echo "  Host        : ${domain:-<domain>}"
+    echo "  Ports       : UDP 1194 / TCP 1194 | SSL Direct 8433 | BShield WS 80,8080,8880 /openvpn"
+    echo "  Username    : $u"
+    echo "  Password    : ${pass:-<use OpenVPN menu to reset password>}"
+    echo "  Profiles    : /etc/openvpn/clients/$u-{udp,tcp,tunnelguard}.ovpn"
+    [[ -f "/etc/openvpn/clients/$u-fastdns.ovpn" ]] && echo "  FastDNS     : /etc/openvpn/clients/$u-fastdns.ovpn (certificate-only)"
+    echo "  Certificate : CA and tls-crypt PEM certs are embedded inside every .ovpn profile; import the file directly."
+    if [[ -f "/etc/openvpn/clients/$u-udp.ovpn" ]]; then
+      echo '  ---- BEGIN /etc/openvpn/clients/'"$u"'-udp.ovpn ----'
+      cat "/etc/openvpn/clients/$u-udp.ovpn"
+      echo '  ---- END /etc/openvpn/clients/'"$u"'-udp.ovpn ----'
+    fi
+  fi
+  if [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]] && \
+     jq -e --arg n "$u" '[.[] | .[]? | select(.name == $n)] | length > 0' "$state/xray-users.json" >/dev/null 2>&1; then
+    proto_head '[5] XRAY  (combined: VLESS / VMess / Trojan / Shadowsocks)'
+    bash "$LIB_DIR/xray-accounts.sh" links combined "$u" 2>/dev/null || true
+  fi
+  if [[ -f "$state/zivpn-users.json" ]] && jq -e --arg p "$u" 'any(.[]; .password == $p)' "$state/zivpn-users.json" >/dev/null 2>&1; then
+    proto_head '[6] ZIVPN / ZIUDP  (UDP 6000-19999, control 5667)'
+    obfs="$(jq -r '.obfs // empty' /etc/zivpn/config.json 2>/dev/null || true)"
+    echo "  Host     : ${domain:-<domain>}"
+    echo "  Password : $u  (password ONLY - no separate username field)"
+    echo "  Obfs     : ${obfs:-${V6_ZIVPN_OBFS:-hometunnel-zivpn}}"
+  fi
+  echo
+  return 0
+}
 # Create the same account name on every installed protocol, inheriting the
 # shared limits. ZiVPN is password-only, so its password IS the username.
 create_all_protocols() {
-  local u="$1" days="${2:-30}" state="$PROTO_STATE_DIR" pass out=() line domain
+  local u="$1" days="${2:-30}" state="$PROTO_STATE_DIR" domain pass result
   valid_user "$u" || { echo 'invalid username' >&2; return 1; }
-  echo "=== Creating all-protocol account: $u ==="
   [[ "$days" =~ ^[1-9][0-9]{0,3}$ ]] || days=30
   domain="${V6_DOMAIN:-$(jq -r '.primaryDomain // empty' "$state/routes.json" 2>/dev/null || true)}"
   [[ -n "$domain" ]] && export V6_DOMAIN="$domain"
   ensure_dbs
   proto_sync_user "$u" >/dev/null || echo 'Warning: limit sync failed; continuing.'
-  if [[ -f "$state/hysteria2-users.json" ]]; then
-    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria2-users.json" >/dev/null 2>&1; then
-      out+=('Hysteria 2 : already exists')
-    elif bash "$LIB_DIR/hysteria2-accounts.sh" create "$u" "$days" >/tmp/.ht_create_hy2 2>&1; then
-      line="$(grep -m1 '^hysteria2://' /tmp/.ht_create_hy2 || true)"
-      out+=("Hysteria 2 : ${line:-created}")
-    else
-      out+=("Hysteria 2 : FAILED - $(tail -n1 /tmp/.ht_create_hy2)")
-    fi
+  echo "=== Creating all-protocol account: $u ($days days) ==="
+  if [[ -f "$state/hysteria2-users.json" ]] && ! jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria2-users.json" >/dev/null 2>&1; then
+    result="$(bash "$LIB_DIR/hysteria2-accounts.sh" create "$u" "$days" 2>&1)" \
+      || echo "Warning: Hysteria 2 creation failed: $(printf '%s' "$result" | tail -n1)"
+    unset result
   fi
-  if [[ -f "$state/hysteria1-users.json" ]]; then
-    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria1-users.json" >/dev/null 2>&1; then
-      out+=('Hysteria 1 : already exists')
-    else
-      pass="$(openssl rand -hex 12 2>/dev/null || echo "${u}x1")"
-      if bash "$LIB_DIR/hysteria1-accounts.sh" create "$u" "$days" "$pass" >/tmp/.ht_create_hy1 2>&1; then
-        out+=("Hysteria 1 : auth=$pass (UDP 20000-50000, obfs=${V6_HYSTERIA1_OBFS:-frEddxx})")
-      else
-        out+=("Hysteria 1 : FAILED - $(tail -n1 /tmp/.ht_create_hy1)")
-      fi
-      unset pass
-    fi
+  if [[ -f "$state/hysteria1-users.json" ]] && ! jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria1-users.json" >/dev/null 2>&1; then
+    pass="$(openssl rand -hex 12 2>/dev/null || echo "${u}x1")"
+    result="$(bash "$LIB_DIR/hysteria1-accounts.sh" create "$u" "$days" "$pass" 2>&1)" \
+      && proto_cred_set "$state" "$u" hysteria1 "$pass" \
+      || echo "Warning: Hysteria 1 creation failed: $(printf '%s' "$result" | tail -n1)"
+    unset pass result
   fi
-  if [[ -f "$state/wireguard-users.json" && -f /etc/wireguard/wg0.conf ]]; then
-    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/wireguard-users.json" >/dev/null 2>&1; then
-      out+=('WireGuard  : already exists')
-    elif bash "$LIB_DIR/wireguard-accounts.sh" create "$u" "$days" >/tmp/.ht_create_wg 2>&1; then
-      out+=("WireGuard  : client config /etc/wireguard/clients/$u.conf")
-    else
-      out+=("WireGuard  : FAILED - $(tail -n1 /tmp/.ht_create_wg)")
-    fi
+  if [[ -f "$state/wireguard-users.json" && -f /etc/wireguard/wg0.conf ]] && ! jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/wireguard-users.json" >/dev/null 2>&1; then
+    result="$(bash "$LIB_DIR/wireguard-accounts.sh" create "$u" "$days" 2>&1)" \
+      || echo "Warning: WireGuard creation failed: $(printf '%s' "$result" | tail -n1)"
+    unset result
   fi
-  if [[ -f "$state/openvpn-users.json" ]]; then
-    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/openvpn-users.json" >/dev/null 2>&1; then
-      out+=('OpenVPN    : already exists')
-    else
-      pass="$(openssl rand -hex 12 2>/dev/null || echo "${u}ov")"
-      if printf '%s\n' "$pass" | bash "$LIB_DIR/openvpn-accounts.sh" create "$u" "$days" >/tmp/.ht_create_ovpn 2>&1; then
-        out+=("OpenVPN    : user=$u password=$pass (/etc/openvpn/clients/$u-udp.ovpn)")
-      else
-        out+=("OpenVPN    : FAILED - $(tail -n1 /tmp/.ht_create_ovpn)")
-      fi
-      unset pass
-    fi
+  if [[ -f "$state/openvpn-users.json" ]] && ! jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/openvpn-users.json" >/dev/null 2>&1; then
+    pass="$(openssl rand -hex 12 2>/dev/null || echo "${u}ov")"
+    result="$(printf '%s\n' "$pass" | bash "$LIB_DIR/openvpn-accounts.sh" create "$u" "$days" 2>&1)" \
+      && proto_cred_set "$state" "$u" openvpn "$pass" \
+      || echo "Warning: OpenVPN creation failed: $(printf '%s' "$result" | tail -n1)"
+    unset pass result
   fi
-  if [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]]; then
-    if jq -e --arg n "$u" '[.[] | .[]? | select(.name == $n)] | length > 0' "$state/xray-users.json" >/dev/null 2>&1; then
-      out+=('Xray       : already exists')
-    elif bash "$LIB_DIR/xray-accounts.sh" create combined "$u" "$days" >/tmp/.ht_create_xray 2>&1; then
-      line="$(bash "$LIB_DIR/xray-accounts.sh" links combined "$u" 2>/dev/null | grep -m1 '^vless://' || true)"
-      out+=("Xray       : ${line:-combined account created (VLESS/VMess/Trojan/SS)}")
-    else
-      out+=("Xray       : FAILED - $(tail -n1 /tmp/.ht_create_xray)")
-    fi
+  if [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]] && ! jq -e --arg n "$u" '[.[] | .[]? | select(.name == $n)] | length > 0' "$state/xray-users.json" >/dev/null 2>&1; then
+    result="$(bash "$LIB_DIR/xray-accounts.sh" create combined "$u" "$days" 2>&1)" \
+      || echo "Warning: Xray creation failed: $(printf '%s' "$result" | tail -n1)"
+    unset result
   fi
-  if [[ -f "$state/zivpn-users.json" ]]; then
-    if jq -e --arg p "$u" 'any(.[]; .password == $p)' "$state/zivpn-users.json" >/dev/null 2>&1; then
-      out+=('ZiVPN/ZIUDP: already exists')
-    elif bash "$LIB_DIR/zivpn-accounts.sh" create "$u" "$days" >/tmp/.ht_create_zi 2>&1; then
-      out+=("ZiVPN/ZIUDP: password ONLY = $u (no separate username field)")
-    else
-      out+=("ZiVPN/ZIUDP: FAILED - $(tail -n1 /tmp/.ht_create_zi)")
-    fi
+  if [[ -f "$state/zivpn-users.json" ]] && ! jq -e --arg p "$u" 'any(.[]; .password == $p)' "$state/zivpn-users.json" >/dev/null 2>&1; then
+    result="$(bash "$LIB_DIR/zivpn-accounts.sh" create "$u" "$days" 2>&1)" \
+      || echo "Warning: ZiVPN creation failed: $(printf '%s' "$result" | tail -n1)"
+    unset result
   fi
-  printf '  %s\n' "${out[@]}"
-  echo "=== Shared limits: $(db_field "$u" 2 "$LIMIT_DB") device(s), $(awk -v b="$(db_field "$u" 2 "$DATA_DB")" 'BEGIN {printf "%.2f", b/1024}') GB, $(speed_text "$u") ==="
+  proto_show_all "$u"
   return 0
 }
 remove_all_protocols() {
@@ -691,6 +744,9 @@ remove_all_protocols() {
     bash "$LIB_DIR/xray-accounts.sh" delete combined "$u" >/dev/null 2>&1 || :
   fi
   proto_lock_remove "$u"
+  [[ -f "$state/protocol-credentials.json" ]] && \
+    jq --arg u "$u" 'del(.[$u])' "$state/protocol-credentials.json" > "$state/protocol-credentials.json.tmp" \
+    && mv -f "$state/protocol-credentials.json.tmp" "$state/protocol-credentials.json" || :
   proto_quota_sync
   return 0
 }
@@ -1225,7 +1281,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v27 (all-protocol limits + create-all)' ;;
+  version) echo 'HomeTunnel user-limits v29 (all-protocol limits + create-all + show-all)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1239,6 +1295,7 @@ case "${1:-limits}" in
   session-pids) session_pids "${2:-}" ;;
   sync) proto_sync_user "${2:-}" ;;
   create-all) create_all_protocols "${2:-}" "${3:-30}" ;;
+  show-all) proto_show_all "${2:-}" ;;
   remove-all) remove_all_protocols "${2:-}" ;;
   proto-collect) proto_collect "${2:-0}" ;;
   proto-status) proto_status "${2:-}" ;;
@@ -1287,5 +1344,5 @@ case "${1:-limits}" in
     echo 'BANNER:'
     grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
       | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
