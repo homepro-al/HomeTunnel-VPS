@@ -828,6 +828,7 @@ create_all_protocols() {
       || echo "Warning: ZiVPN creation failed: $(printf '%s' "$result" | tail -n1)"
     unset result
   fi
+  update_banner "$u"
   proto_show_all "$u"
   return 0
 }
@@ -1140,37 +1141,42 @@ DAEMON
 )"
   write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
 set -uo pipefail
-extract_user() {
-  local cache=/tmp/.ht_journal_auth_cache now mtime lines tmp
-  now="$(date +%s)"; mtime="$(stat -c %Y "$cache" 2>/dev/null || echo 0)"
-  if [[ -f "$cache" ]] && (( now - mtime < 6 )); then
-    lines="$(cat "$cache" 2>/dev/null || true)"
-  else
-    lines="$(journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 3000 --no-pager -o short-iso 2>/dev/null | tail -n 1000)"
-    tmp="$cache.tmp.$$"
-    printf '%s\n' "$lines" > "$tmp" && mv -f "$tmp" "$cache" || rm -f "$tmp"
-  fi
-  printf '%s\n' "$lines" \
-    | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
-    | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | tail -n1
-}
 banner_user_file=/tmp/.ht_banner_user
-last_user="$(extract_user)"
-[[ -z "$last_user" ]] && last_user="$(awk -F: '$1 != "" {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null)"
+cursor_file=/tmp/.ht_banner_cursor
+auth_units=(-u dropbear -u hometunnel-v6-dropbear -u ssh)
+last_user="$(awk -F: '$1 != "" && $1 !~ /^(root|ubuntu|hometunnel-)/ {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null || true)"
+[[ -n "$last_user" ]] && printf '%s\n' "$last_user" > "$banner_user_file"
 last_banner_user=''; last_refresh=0
 while true; do
-  current="$(extract_user)"
-  if [[ -n "$current" && "$current" != "$(cat "$banner_user_file" 2>/dev/null)" ]]; then
-    printf '%s\n' "$current" > "$banner_user_file"
+  lines="$(journalctl "${auth_units[@]}" -n 60 --no-pager -o short-iso 2>/dev/null || true)"
+  prev="$(cat "$cursor_file" 2>/dev/null || true)"
+  if [[ -z "$prev" ]]; then seen=1; else seen=0; fi
+  pending=''; newest=''
+  while IFS= read -r line; do
+    [[ -n "$prev" && "$line" == "$prev" ]] && { seen=1; continue; }
+    (( seen )) || continue
+    case "${line,,}" in
+      *"password auth succeeded for '"*|*"accepted password for "*|*"accepted publickey for "*) ;;
+      *) continue ;;
+    esac
+    u="$(printf '%s' "$line" | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | tail -n1)"
+    [[ -n "$u" && "$u" != root && "$u" != ubuntu ]] || continue
+    pending="$u"; newest="$line"
+  done <<< "$lines"
+  if [[ -n "$pending" ]]; then
+    printf '%s\n' "$pending" > "$banner_user_file"
+    printf '%s\n' "$newest" > "$cursor_file.tmp.$$" && mv -f "$cursor_file.tmp.$$" "$cursor_file" || :
+    bash /usr/local/bin/ht-user-limits.sh set-banner "$pending" </dev/null >/dev/null 2>&1 || :
+    last_banner_user="$pending"; last_refresh="$(date +%s)"
+  else
+    u="$(cat "$banner_user_file" 2>/dev/null || true)"
+    [[ -z "$u" ]] && u="$last_user"
+    if [[ -n "$u" ]] && { [[ "$u" != "$last_banner_user" ]] || (( $(date +%s) - last_refresh >= 30 )); }; then
+      bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
+      last_banner_user="$u"; last_refresh="$(date +%s)"
+    fi
   fi
-  u="$(cat "$banner_user_file" 2>/dev/null)"
-  [[ -z "$u" ]] && u="$last_user"
-  now="$(date +%s)"
-  if [[ -n "$u" ]] && { [[ "$u" != "$last_banner_user" ]] || (( now - last_refresh >= 30 )); }; then
-    bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
-    last_banner_user="$u"; last_refresh="$now"
-  fi
-  sleep 6
+  sleep 2
 done
 DAEMON
 )"
@@ -1441,7 +1447,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v43 (zero-fork /proc parsing)' ;;
+  version) echo 'HomeTunnel user-limits v44 (immediate per-auth live banner)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
