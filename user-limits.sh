@@ -74,24 +74,32 @@ speed_text() {
 }
 used_mb_of() { local b; b="$(db_field "$1" 3 "$DATA_DB")"; [[ "$b" =~ ^[0-9]+$ ]] || b=0; echo "$(( b / 1048576 ))"; }
 
-# Active SSH session PIDs for a user: enumerate live dropbear/sshd session
-# processes owned by the user. Journal PIDs are deliberately not used: a reused
-# PID from an old login would be counted as a session and could be killed.
+# Active SSH session PIDs for a user: enumerate live session processes owned by
+# the user. Journal PIDs are deliberately not used: a reused PID from an old
+# login would be counted as a session and could be killed.
+# OpenSSH keeps a user-owned "sshd: <user> [net]" process; Dropbear setuid()s
+# and execs the user's shell, whose parent is the root-owned dropbear process.
 session_pids() {
-  local user="$1" uid path pid owner comm cmd state
+  local user="$1" uid path pid owner comm ppid stat_line rest state
   uid="$(id -u "$user" 2>/dev/null || echo -1)"
   [[ "$uid" =~ ^[0-9]+$ && "$uid" != -1 ]] || return 0
   for path in /proc/[0-9]*; do
     [[ -r "$path/status" ]] || continue
-    comm="$(cat "$path/comm" 2>/dev/null)"
-    if [[ $comm != dropbear && $comm != sshd ]]; then
-      cmd="$(tr '\0' ' ' < "$path/cmdline" 2>/dev/null)"
-      [[ $cmd == *dropbear* || $cmd == *sshd* ]] || continue
-    fi
     owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
     [[ "$owner" == "$uid" ]] || continue
-    state="$(awk '{print $3}' "$path/stat" 2>/dev/null)"
+    stat_line="$(cat "$path/stat" 2>/dev/null)"
+    rest="${stat_line##*) }"
+    set -- $rest
+    state="${1:-}"; ppid="${2:-}"
     [[ "$state" != Z ]] || continue
+    comm="$(cat "$path/comm" 2>/dev/null)"
+    if [[ $comm == sshd ]]; then
+      pid="${path##*/}"
+      printf '%s\n' "$pid"
+      continue
+    fi
+    [[ "$ppid" =~ ^[0-9]+$ ]] || continue
+    [[ "$(cat "/proc/$ppid/comm" 2>/dev/null)" == dropbear ]] || continue
     pid="${path##*/}"
     printf '%s\n' "$pid"
   done
@@ -610,5 +618,14 @@ case "${1:-limits}" in
   session-pids) session_pids "${2:-}" ;;
   set-banner) update_banner "${2:-}" ;;
   banner) cat /etc/issue.net 2>/dev/null || echo 'No banner file found.' ;;
-  *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner}" >&2; exit 1 ;;
+  diag)
+    echo "LIMIT_DB=$LIMIT_DB"; cat "$LIMIT_DB" 2>/dev/null || :
+    echo "DATA_DB=$DATA_DB"; cat "$DATA_DB" 2>/dev/null || :
+    echo "SPEED_DB=$SPEED_DB"; cat "$SPEED_DB" 2>/dev/null || :
+    echo 'HELPER CHECKSUMS:'; sha256sum "$0" /usr/local/bin/ht-user-limits.sh 2>/dev/null || :
+    echo 'DAEMONS:'
+    for n in data-tracker device-limiter speed-limiter live-banner; do
+      printf '  %-16s %s\n' "$n" "$(systemctl is-active "ht-${n}.service" 2>/dev/null || echo missing)"
+    done ;;
+  *) echo "Usage: $0 {install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac

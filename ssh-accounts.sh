@@ -110,7 +110,7 @@ ensure_limit_daemons() {
 apply_user_limits() {
   local name="$1" dev="$2" gb="$3" speed="$4"
   ensure_limit_daemons || return 0
-  bash "$limits_helper" set-limits "$name" "$dev" "$gb" "$speed" >/dev/null
+  bash "$limits_helper" set-limits "$name" "$dev" "$gb" "$speed"
 }
 clear_user_limits() {
   [[ -f "$limits_helper" ]] || return 0
@@ -118,12 +118,13 @@ clear_user_limits() {
 }
 prompt_user_limits() {
   local input
-  read -r -p "Device limit for $1 [1]: " input
-  device_limit="${input:-1}"; [[ $device_limit =~ ^[0-9]+$ ]] && ((device_limit >= 1)) || device_limit=1
-  read -r -p "Data quota in GB for $1 [5]: " input
-  quota_gb="${input:-5}"; [[ $quota_gb =~ ^[0-9]+([.][0-9]+)?$ ]] || quota_gb=5
-  read -r -p "Speed limit in Mbps for $1 (0 = unlimited) [0]: " input
-  speed_mbps="${input:-0}"; [[ $speed_mbps =~ ^[0-9]+$ ]] || speed_mbps=0
+  local def_dev="${cur_dev:-1}" def_gb="${cur_gb:-5}" def_speed="${cur_speed:-0}"
+  read -r -p "Device limit for $1 [$def_dev]: " input
+  device_limit="${input:-$def_dev}"; [[ $device_limit =~ ^[0-9]+$ ]] && ((device_limit >= 1)) || device_limit=$def_dev
+  read -r -p "Data quota in GB for $1 [$def_gb]: " input
+  quota_gb="${input:-$def_gb}"; [[ $quota_gb =~ ^[0-9]+([.][0-9]+)?$ ]] || quota_gb=$def_gb
+  read -r -p "Speed limit in Mbps for $1 (0 = unlimited) [$def_speed]: " input
+  speed_mbps="${input:-$def_speed}"; [[ $speed_mbps =~ ^[0-9]+$ ]] || speed_mbps=$def_speed
 }
 # The account lock also serializes certificate metadata writers.
 typed_store="$(python3 "$script_dir/ssh-account-types.py" "$store")" || die 'cannot safely determine account types'
