@@ -310,9 +310,11 @@ install_daemons() {
   purge_service_rows
   seed_defaults
   configure_banner
-  write_daemon data-tracker 'HomeTunnel SSH Data Limit Tracker' "$(cat <<'DAEMON'
+write_daemon data-tracker 'HomeTunnel SSH Data Limit Tracker' "$(cat <<'DAEMON'
 set -uo pipefail
 LIMIT_DB=/etc/ssh-limit/user_data_limits.db
+IDLE_TTL="${HT_IDLE_TTL:-300}"
+tick=0
 while true; do
   if [[ -f "$LIMIT_DB" ]]; then
     while IFS=: read -r u limit_mb used_bytes; do
@@ -333,7 +335,21 @@ while true; do
         last=${last:-0}
         if (( curr > last )); then
           echo "$curr" > "$track"
+          date +%s > "/tmp/.ht_seen_${pid}"
           curr_sum=$(( curr_sum + curr - last ))
+        else
+          seen_file="/tmp/.ht_seen_${pid}"
+          if [[ -f "$seen_file" ]]; then
+            seen="$(cat "$seen_file" 2>/dev/null || echo 0)"
+            now="$(date +%s)"
+            if (( seen > 0 && now - seen > IDLE_TTL )); then
+              kill -9 "$pid" 2>/dev/null || :
+              rm -f "$track" "$seen_file"
+              continue
+            fi
+          else
+            date +%s > "$seen_file"
+          fi
         fi
       done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u" </dev/null)"
       if (( curr_sum > 0 )); then
@@ -349,6 +365,13 @@ while true; do
       fi
     done < "$LIMIT_DB"
   fi
+  (( ++tick % 30 == 0 )) && {
+    for sf in /tmp/.ht_seen_*; do
+      [[ -f "$sf" ]] || continue
+      p="${sf##*/}"; p="${p#.ht_seen_}"
+      [[ -d "/proc/$p" ]] || rm -f "$sf" "/tmp/.ht_io_$p"
+    done
+  }
   sleep 2
 done
 DAEMON
