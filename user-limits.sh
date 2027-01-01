@@ -74,34 +74,28 @@ speed_text() {
 }
 used_mb_of() { local b; b="$(db_field "$1" 3 "$DATA_DB")"; [[ "$b" =~ ^[0-9]+$ ]] || b=0; echo "$(( b / 1048576 ))"; }
 
-# Active SSH session PIDs for a user: Dropbear (incl. hometunnel-v6-dropbear)
-# and OpenSSH ([net] child). One PID per connection so device counts stay accurate.
+# Active SSH session PIDs for a user: enumerate live dropbear/sshd session
+# processes owned by the user. Journal PIDs are deliberately not used: a reused
+# PID from an old login would be counted as a session and could be killed.
 session_pids() {
-  local user="$1" pid pids=() seen=() found=0
-  if command -v journalctl >/dev/null 2>&1; then
-    while IFS= read -r pid; do
-      [[ "$pid" =~ ^[0-9]+$ ]] || continue
-      [[ -d "/proc/$pid" ]] || continue
-      pids+=("$pid"); found=1
-    done <<< "$(journalctl -u dropbear -u hometunnel-v6-dropbear -n 800 --no-pager 2>/dev/null \
-      | grep -iE "password auth succeeded for '$user'" \
-      | grep -oE '(dropbear|hometunnel-v6-dropbear)\[[0-9]+\]:' \
-      | grep -oE '[0-9]+' | sort -u)"
-  fi
-  if command -v ps >/dev/null 2>&1; then
-    while IFS=' ' read -r pid owner cmd; do
-      [[ "$pid" =~ ^[0-9]+$ && "$owner" == "$user" ]] || continue
-      [[ "$cmd" == *"sshd: $user [net]"* ]] || continue
-      pids+=("$pid"); found=1
-    done <<< "$(ps -eo pid=,user=,args= 2>/dev/null)"
-  fi
-  (( found )) || return 0
-  for pid in "${pids[@]}"; do
-    local dup=0 s
-    for s in "${seen[@]:-}"; do [[ "$s" == "$pid" ]] && dup=1; done
-    (( dup )) || seen+=("$pid")
+  local user="$1" uid path pid owner comm cmd state
+  uid="$(id -u "$user" 2>/dev/null || echo -1)"
+  [[ "$uid" =~ ^[0-9]+$ && "$uid" != -1 ]] || return 0
+  for path in /proc/[0-9]*; do
+    [[ -r "$path/status" ]] || continue
+    comm="$(cat "$path/comm" 2>/dev/null)"
+    if [[ $comm != dropbear && $comm != sshd ]]; then
+      cmd="$(tr '\0' ' ' < "$path/cmdline" 2>/dev/null)"
+      [[ $cmd == *dropbear* || $cmd == *sshd* ]] || continue
+    fi
+    owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
+    [[ "$owner" == "$uid" ]] || continue
+    state="$(awk '{print $3}' "$path/stat" 2>/dev/null)"
+    [[ "$state" != Z ]] || continue
+    pid="${path##*/}"
+    printf '%s\n' "$pid"
   done
-  printf '%s\n' "${seen[@]}"
+  return 0
 }
 online_count() {
   local u="$1" n=0 pid
@@ -385,6 +379,21 @@ pick_user() {
   [[ "$idx" == 0 ]] && return 1
   selected_user="${users[$((idx-1))]}"
 }
+sync_store_limits() {
+  local u="$1" store="/etc/hometunnel-v6/ssh-users.json" tmp dl q_mb sp
+  dl="$(db_field "$u" 2 "$LIMIT_DB")"; [[ "$dl" =~ ^[0-9]+$ ]] || dl=1
+  q_mb="$(db_field "$u" 2 "$DATA_DB")"; [[ "$q_mb" =~ ^[0-9]+$ ]] || q_mb=5120
+  sp="$(db_field "$u" 2 "$SPEED_DB")"; [[ "$sp" =~ ^[0-9]+$ ]] || sp=0
+  [[ -s "$store" ]] && command -v jq >/dev/null 2>&1 || return 0
+  tmp="$(mktemp "${store}.XXXXXX")" || return 0
+  if jq --arg name "$u" --arg dev "$dl" --arg gb "$(awk -v v="$q_mb" 'BEGIN {printf "%.2f", v/1024}')" --arg speed "$sp" \
+    'map(if .name == $name then .deviceLimit = $dev | .quotaGb = $gb | .speedMbps = $speed else . end)' \
+    "$store" > "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$store"
+  else
+    rm -f "$tmp"
+  fi
+}
 manage_user_limits() {
   local u="$1" act nd nq ns new_mb cur_q cur_used
   while true; do
@@ -410,14 +419,17 @@ manage_user_limits() {
     echo "${CYAN}=====================================================${PLAIN}"
     read -r -p '  ► Select action: ' act
     case "$act" in
-      1) read_int '  New device limit: ' nd 1 100 && db_put "$LIMIT_DB" "$u" "$u:$nd" && echo 'Device limit updated.' ;;
+      1) read_int '  New device limit: ' nd 1 100 && db_put "$LIMIT_DB" "$u" "$u:$nd" \
+           && sync_store_limits "$u" && update_banner "$u" && echo 'Device limit updated.' ;;
       2) read -r -p '  New quota in GB (e.g. 10 or 0.1): ' nq
-         if [[ "$nq" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
-           new_mb="$(awk -v q="$nq" 'BEGIN {printf "%.0f", q * 1024}')"
-           (( new_mb < 1 )) && new_mb=1
-           db_put "$DATA_DB" "$u" "$u:$new_mb:$cur_used" && echo "Data quota updated to ${nq} GB."
-         else echo 'Invalid quota.'; fi ;;
-      3) read_int '  New speed in Mbps (0 = unlimited): ' ns 0 100000 && db_put "$SPEED_DB" "$u" "$u:$ns" && echo 'Speed limit updated.' ;;
+          if [[ "$nq" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+            new_mb="$(awk -v q="$nq" 'BEGIN {printf "%.0f", q * 1024}')"
+            (( new_mb < 1 )) && new_mb=1
+            db_put "$DATA_DB" "$u" "$u:$new_mb:$cur_used" \
+              && sync_store_limits "$u" && update_banner "$u" && echo "Data quota updated to ${nq} GB."
+          else echo 'Invalid quota.'; fi ;;
+      3) read_int '  New speed in Mbps (0 = unlimited): ' ns 0 100000 && db_put "$SPEED_DB" "$u" "$u:$ns" \
+           && sync_store_limits "$u" && update_banner "$u" && echo 'Speed limit updated.' ;;
       4) db_put "$DATA_DB" "$u" "$u:$cur_q:0" && passwd -u "$u" >/dev/null 2>&1 || :; echo 'Used data reset to 0 MB.' ;;
       5) read_int '  New expiry in days (0 = lifetime): ' nd 0 36500
          if (( nd == 0 )); then chage -E -1 "$u" 2>/dev/null && echo 'Expiry set to lifetime.'
@@ -565,6 +577,7 @@ set_user_limits() {
   db_put "$DATA_DB" "$u" "$u:$mb:$cur_used"
   db_put "$SPEED_DB" "$u" "$u:$speed"
   (( cur_used / 1048576 < mb )) && passwd -u "$u" >/dev/null 2>&1 || :
+  sync_store_limits "$u"
   update_banner "$u"
 }
 remove_user_records() {
