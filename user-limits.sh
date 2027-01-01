@@ -128,9 +128,18 @@ journal_units() {
 }
 journal_session_pids() {
   local user="$1" pid line lc lu pids=() auth_lines
-  journal_units
-  auth_lines="$(journalctl "${JOURNAL_UNITS[@]}" -n 3000 --no-pager -o short-iso 2>/dev/null \
-    | tail -n 1000)"
+  local cache=/tmp/.ht_journal_auth_cache now mtime tmp
+  now="$(date +%s)"
+  mtime="$(stat -c %Y "$cache" 2>/dev/null || echo 0)"
+  if [[ -f "$cache" ]] && (( now - mtime < 2 )); then
+    auth_lines="$(cat "$cache" 2>/dev/null || true)"
+  else
+    journal_units
+    auth_lines="$(journalctl "${JOURNAL_UNITS[@]}" -n 3000 --no-pager -o short-iso 2>/dev/null \
+      | tail -n 1000)"
+    tmp="$cache.tmp.$$"
+    printf '%s\n' "$auth_lines" > "$tmp" && mv -f "$tmp" "$cache" || rm -f "$tmp"
+  fi
   while IFS= read -r line; do
     lc="${line,,}"; lu="${user,,}"
     case "$lc" in
@@ -1005,7 +1014,7 @@ while true; do
       [[ -d "/proc/$p" ]] || rm -f "$sf" "/tmp/.ht_io_$p"
     done
   }
-  sleep 2
+  sleep 3
 done
 DAEMON
 )"
@@ -1026,7 +1035,7 @@ while true; do
       bash /usr/local/bin/ht-user-limits.sh proto-devices "$user" "$max_dev" </dev/null >/dev/null 2>&1 || :
     done < "$LIMIT_DB"
   fi
-  sleep 2
+  sleep 4
 done
 DAEMON
 )"
@@ -1058,11 +1067,11 @@ while true; do
       last_rate=""
     fi
   fi
-  sleep 3
+  sleep 4
 done
 DAEMON
 )"
-write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
+  write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
 set -uo pipefail
 extract_user() {
   journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 30 --no-pager 2>/dev/null \
@@ -1082,7 +1091,7 @@ while true; do
   if [[ -n "$u" ]]; then
     bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
   fi
-  sleep 3
+  sleep 5
 done
 DAEMON
 )"
@@ -1353,7 +1362,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v36 (all-protocol limits + create-all + show-all-menu + auto-fill)' ;;
+  version) echo 'HomeTunnel user-limits v37 (journal cache + lower daemon CPU)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
