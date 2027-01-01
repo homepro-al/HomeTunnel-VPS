@@ -52,7 +52,8 @@ refresh_live_ports() {
   LIVE_NAT="$(iptables -t nat -L -n 2>/dev/null || true)"
 }
 live_port_mark() {
-  local proto="$1" spec="$2" tokens='' rest="$spec" token lo hi k st best=0
+  local proto="$1" spec="$2" tokens='' token lo hi k st best=0
+  local rest="$spec"
   while [[ $rest =~ ([0-9]+(-[0-9]+)?)(.*) ]]; do
     tokens+="${BASH_REMATCH[1]}"$'\n'
     rest="${BASH_REMATCH[3]}"
@@ -170,8 +171,8 @@ show_dns_transport_ports() {
      jq -e '.owner == "eng-eic1"' "$state_dir/icmp.json" >/dev/null 2>&1; then
     icmp_display='ICMP Echo (no port)'
   fi
-  port_row 'VayDNS:' '53 UDP backend' 'Slipstream:' "$slipstream_display"
-  port_row 'MasterDNS:' "$masterdns_display" 'ICMP + SSH:' "$icmp_display"
+  port_row 'VayDNS:' '53 UDP backend' 'Slipstream:' "$slipstream_display" 'udp' 'udp'
+  port_row 'MasterDNS:' "$masterdns_display" 'ICMP + SSH:' "$icmp_display" 'udp' 'tcp'
 }
 
 show_ports() {
@@ -244,7 +245,7 @@ show_ports() {
   else
     hcr_display="$hcr_ntls / $hcr_tls"
   fi
-  port_row "$bhttp_label" "$(if [[ -r "$state_dir/bhttp.env" ]]; then source "$state_dir/bhttp.env"; ports="${BHTTP_PORTS:-$BHTTP_PORT}"; printf '%s TCP' "${ports// /, }"; else printf 'not installed'; fi)" 'HCR:' "$hcr_display" 'tcp' 'tcp'
+  port_row "$bhttp_label" "$(if [[ -r "$state_dir/bhttp.env" ]]; then source "$state_dir/bhttp.env"; ports="${BHTTP_PORTS:-${BHTTP_PORT:-}}"; printf '%s TCP' "${ports// /, }"; else printf 'not installed'; fi)" 'HCR:' "$hcr_display" 'tcp' 'tcp'
   show_dns_transport_ports
   printf '%b----------------------------- SYSTEM RESOURCES -----------------------------%b\n' "$RED" "$NC"
   printf '  %bRAM used:%b  %-15s  %bCPU used:%b  %-13s  %bCache:%b  %s\n' "$WHITE" "$NC" "$ram" "$WHITE" "$NC" "$cpu" "$WHITE" "$NC" "$buffer"
