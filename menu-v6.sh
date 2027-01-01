@@ -31,7 +31,7 @@ read_menu_option() {
 back_item() { printf '  [%b00%b] Back\n' "$YELLOW" "$NC"; }
 port_row() { printf '  %b• %-12s%b %b%-22s%b %b• %-12s%b %b%s%b\n' "$WHITE" "$1" "$NC" "$GREEN" "$2" "$NC" "$WHITE" "$3" "$NC" "$GREEN" "$4" "$NC"; }
 pause() { echo; read -r -p 'Press Enter to continue... ' _; }
-ask_account() { read -r -p 'Usuario: ' account; read -r -p 'Validity (days): ' validity; }
+ask_account() { read -r -p 'Username: ' account; read -r -p 'Validity (days): ' validity; }
 primary_domain() { jq -r '.primaryDomain' "$state_dir/routes.json"; }
 load_service_options() { [[ -r "$state_dir/service-options.env" ]] && source "$state_dir/service-options.env"; }
 load_runtime() { [[ -r "$state_dir/runtime.env" ]] && source "$state_dir/runtime.env"; export V6_CERT_FILE="${V6_CERT_FILE:-${V6_STORED_CERT_FILE:-}}" V6_KEY_FILE="${V6_KEY_FILE:-${V6_STORED_KEY_FILE:-}}"; }
@@ -217,7 +217,7 @@ openvpn_certificate_menu() {
       3) if pick_openvpn_certificate; then bash "$script_dir/openvpn-certificates.sh" revoke "$account"; pause; fi ;;
       4) bash "$script_dir/openvpn-certificates.sh" list; pause ;;
       5) if pick_openvpn_certificate; then echo 'PRIVATE: the bundle contains the unique private key of the client. Copy only to your secured Gen.'; bash "$script_dir/openvpn-certificates.sh" export "$account"; pause; fi ;;
-      6) if pick_openvpn_certificate; then read -r -p 'Revoke, disconnect and delete this certificate account? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/openvpn-certificates.sh" delete "$account"; pause; fi ;;
+      6) if pick_openvpn_certificate; then read -r -p 'Revoke, disconnect and delete this certificate account? [y/N] ' confirm; [[ "$confirm" =~ ^[Yy]$ ]] && bash "$script_dir/openvpn-certificates.sh" delete "$account"; pause; fi ;;
       0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
     esac
   done
@@ -326,7 +326,7 @@ maintenance_menu() {
     item 1 'Restart SSH services'; item 2 'Restart UDP services'; item 3 'Restart OpenVPN services'; item 4 'Restart WireGuard'; item 5 'Restart all HomeTunnel services'; item 6 'Create backup of managed state'; item 7 'Delete expired managed accounts'; item 8 'View protocol logs'; item 9 'Start service'; item 10 'Stop service'; item 11 'Service status'; item 12 'Install / manage UDPx'; back_item
     read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) bash "$script_dir/maintenance-v6.sh" restart ssh; pause;; 2) bash "$script_dir/maintenance-v6.sh" restart udp; pause;; 3) bash "$script_dir/maintenance-v6.sh" restart openvpn; pause;; 4) bash "$script_dir/maintenance-v6.sh" restart wireguard; pause;; 5) read -r -p 'Restart all managed services? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" restart all; pause;; 6) bash "$script_dir/maintenance-v6.sh" backup; pause;; 7) read -r -p 'Delete expired managed accounts? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && bash "$script_dir/maintenance-v6.sh" cleanup; pause;; 8) protocol_logs_menu;; 9) service_state_menu start;; 10) service_state_menu stop;; 11) service_state_menu status;; 12) bash "$script_dir/udpx-menu.sh"; pause;; 0) return;; *) printf '%bInvalid option.%b\n' "$RED" "$NC"; sleep 1;;
+      1) bash "$script_dir/maintenance-v6.sh" restart ssh; pause;; 2) bash "$script_dir/maintenance-v6.sh" restart udp; pause;; 3) bash "$script_dir/maintenance-v6.sh" restart openvpn; pause;; 4) bash "$script_dir/maintenance-v6.sh" restart wireguard; pause;; 5) read -r -p 'Restart all managed services? [y/N] ' confirm; [[ "$confirm" =~ ^[Yy]$ ]] && bash "$script_dir/maintenance-v6.sh" restart all; pause;; 6) bash "$script_dir/maintenance-v6.sh" backup; pause;; 7) read -r -p 'Delete expired managed accounts? [y/N] ' confirm; [[ "$confirm" =~ ^[Yy]$ ]] && bash "$script_dir/maintenance-v6.sh" cleanup; pause;; 8) protocol_logs_menu;; 9) service_state_menu start;; 10) service_state_menu stop;; 11) service_state_menu status;; 12) bash "$script_dir/udpx-menu.sh"; pause;; 0) return;; *) printf '%bInvalid option.%b\n' "$RED" "$NC"; sleep 1;;
     esac
   done
 }
@@ -390,7 +390,7 @@ app_cert_menu() {
       7) if pick_certificate share; then bash "$script_dir/app-ssh-auth.sh" shared-export "$account" --identity "$identity"; pause; fi ;;
       8) bash "$script_dir/app-ssh-auth.sh" shared-import --paste; pause ;;
       9) if pick_certificate shared-revoke; then bash "$script_dir/app-ssh-auth.sh" revoke "$account" certificate-account --identity "$identity"; pause; fi ;;
-      10) if pick_ssh_account certificate; then read -r -p 'Delete this certificate account and ALL its identities on this VPS? [y/N] ' confirm; [[ $confirm =~ ^[Ss]$ ]] && bash "$script_dir/ssh-accounts.sh" delete-certificate "$account"; pause; fi ;;
+      10) if pick_ssh_account certificate; then read -r -p 'Delete this certificate account and ALL its identities on this VPS? [y/N] ' confirm; [[ $confirm =~ ^[Yy]$ ]] && bash "$script_dir/ssh-accounts.sh" delete-certificate "$account"; pause; fi ;;
       11) bash "$script_dir/app-ssh-auth.sh" proxy-export; pause ;;
       12) bash "$script_dir/app-ssh-auth.sh" proxy-save; pause ;;
       0) return ;; *) echo 'Invalid option.'; sleep 1 ;;
@@ -409,7 +409,7 @@ masterdns_menu() {
       1) read -r -p 'Dedicated MasterDNS domain: ' zone
          echo 'Adds a route to the dispatcher; the frontend restarts briefly. Accounts and tunnel identities are preserved.'
          read -r -p 'Apply now? [y/N] ' confirm
-         [[ $confirm =~ ^[SsYy]$ ]] && bash "$script_dir/masterdns-manage.sh" install --domain "$zone"; pause ;;
+         [[ $confirm =~ ^[Yy]$ ]] && bash "$script_dir/masterdns-manage.sh" install --domain "$zone"; pause ;;
       2) bash "$script_dir/masterdns-manage.sh" export; pause ;;
       3) bash "$script_dir/masterdns-manage.sh" audit; pause ;;
       0) return ;; *) echo 'Invalid option.' ;;
@@ -428,7 +428,7 @@ setup_slipstream_later() {
   echo 'Use a separate Slipstream NS delegation to the DNS hostname of this VPS.'
   echo 'Setup briefly restarts the shared DNS frontend. Accounts and tunnel identities are preserved.'
   read -r -p 'Configure Slipstream now? [y/N] ' confirm || return
-  [[ $confirm =~ ^[SsYy]$ ]] || return 0
+  [[ $confirm =~ ^[Yy]$ ]] || return 0
   bash "$script_dir/offer-slipstream.sh" "$primary" "$slow" ''
 }
 
@@ -438,7 +438,7 @@ setup_icmp_later() {
   echo "ICMP will automatically use this VPS IPv4: $address"
   echo 'ICMP uses existing SSH accounts. No domain or public TCP/UDP port required.'
   read -r -p 'Configure ICMP + SSH now? [y/N] ' confirm || return
-  [[ $confirm =~ ^[SsYy]$ ]] || return 0
+  [[ $confirm =~ ^[Yy]$ ]] || return 0
   bash "$script_dir/icmp-manage.sh" install --listen "$address"
 }
 
@@ -516,6 +516,7 @@ while true; do
   item 13 'Reboot server'
   item 14 'Configure optional protocols (Slipstream / MasterDNS / ICMP)'
   item 15 'Home Tunnel app details (connection summary)'
+  item 16 'SSH User Limits (device / data / speed / live banner)'
   printf '  [%b00%b] %bExit%b\n' "$RED" "$NC" "$BOLD" "$NC"
   echo
   read_menu_option choice '  ► Select an option: ' || exit 0
@@ -532,9 +533,10 @@ while true; do
     10) bash "$script_dir/maintenance-v6.sh" backup; pause ;;
     11) utilities_menu ;;
     12) settings_menu ;;
-    13) read -r -p 'Reboot the server now? [y/N] ' confirm; [[ "$confirm" =~ ^[Ss]$ ]] && reboot ;;
+    13) read -r -p 'Reboot the server now? [y/N] ' confirm; [[ "$confirm" =~ ^[Yy]$ ]] && reboot ;;
     14) optional_protocols_menu ;;
     15) home_tunnel_app_summary; pause ;;
+    16) bash "$script_dir/user-limits.sh" menu ;;
     0) exit 0 ;;
     *) echo 'Invalid option.'; sleep 1 ;;
   esac

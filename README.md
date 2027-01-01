@@ -2,7 +2,7 @@
 
 VPS server panel for the **Home Tunnel** app (custom fork). Run as `root` on Debian 12/13 or Ubuntu 22.04/24.04/25.04/25.10. Enter a Cloudflare DNS API token to request a Let's Encrypt certificate, or leave it blank to generate a self-signed one.
 
-> **Antes de instalar:** reemplaza `homepro-al` en `install-hometunnel.sh` y en el enlace de abajo por el nombre de tu cuenta de GitHub donde hiciste el fork, y `TU_CORREO@ejemplo.com` por tu correo de contacto ACME.
+> **Before installing:** replace `homepro-al` in `install-hometunnel.sh` and in the link below with your own GitHub account name if you forked this repository, and `TU_CORREO@ejemplo.com` with your ACME contact email.
 
 ## Installation
 
@@ -51,3 +51,11 @@ bash ./install-hometunnel.sh
 | BadVPN | 7300 |
 
 Open the menu with the `menu` command.
+
+## SSH User Limits (menu option 16)
+
+Option 16 (`user-limits.sh`) adds per-user SSH limits without changing the default installation:
+
+- Device limit, data quota with background accounting, speed limit (`tc`), expiry, online counter, live HTML `/etc/issue.net` banner, user manager (add / delete / renew / expiry) and a full user status table.
+- Databases live in `/etc/ssh-limit/*.db` so existing Home VPN Manager data is preserved.
+- Enable the background daemons from **16 → 4** (or `bash /usr/local/bin/ht-user-limits.sh install`); they support both Dropbear and OpenSSH sessions.
