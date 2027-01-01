@@ -181,8 +181,15 @@ case "$action" in
       [[ $reserved_kind != certificate ]] || die 'name belongs to a certificate identity; use App Certificate Accounts'
     fi
     managed "$user" && die "account already managed by v6"
+    adopt_existing=0
     if account_uid_by_name "$user" >/dev/null; then
-      die "a Linux user with this name already exists"
+      existing_uid="$(account_uid_by_name "$user")"
+      if (( existing_uid < 1000 )) || [[ "$user" == root || "$user" == ubuntu ]]; then
+        die "a system Linux user named $user already exists"
+      fi
+      read -r -p "Linux user '$user' already exists. Reset its password and adopt it with limits? [y/N] " adopt_confirm
+      [[ $adopt_confirm =~ ^[Yy]$ ]] || die "a Linux user with this name already exists (creation cancelled)"
+      adopt_existing=1
     else
       lookup_status=$?
       [[ $lookup_status -eq 3 ]] || die "Linux account lookup failed"
@@ -195,11 +202,12 @@ case "$action" in
     [[ -n "$password" ]] || die "empty passwords are not allowed"
     expiry="$(date -u -d "+$days days" +%F)"
     hash="$(printf '%s' "$password" | openssl passwd -6 -stdin)"
-    create_system_account "$user"
+    if (( adopt_existing == 0 )); then create_system_account "$user"; fi
     if ! usermod -p "$hash" "$user" || ! chage -E "$expiry" "$user"; then
-      userdel -r "$user" || true
+      if (( adopt_existing == 0 )); then userdel -r "$user" || true; fi
       die "account creation failed and was rolled back"
     fi
+    passwd -u "$user" >/dev/null 2>&1 || :
     account_type=password; [[ $action != create-certificate ]] || account_type=certificate
     if [[ $action == create ]]; then
       prompt_user_limits "$user"
@@ -213,6 +221,7 @@ case "$action" in
     commit "$(jq --argjson rec "$record" '. + [$rec]' "$store")"
     if [[ $action == create ]]; then
       ensure_limit_daemons || echo 'Warning: limit daemons could not be started; run option 06 -> 06 later.' >&2
+      bash "$limits_helper" remove-user "$user" >/dev/null 2>&1 || :
       apply_user_limits "$user" "$device_limit" "$quota_gb" "$speed_mbps" || echo 'Warning: limits could not be applied.' >&2
     fi
     if [[ $action == create-certificate ]]; then

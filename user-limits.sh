@@ -159,11 +159,13 @@ seed_defaults() {
 }
 configure_banner() {
   [[ $EUID -eq 0 ]] || return 1
-  [[ -f /etc/issue.net ]] || cat > /etc/issue.net <<'DEFAULT'
+  if ! grep -q 'PREMIUM SSH / VPN SERVER' /etc/issue.net 2>/dev/null; then
+    cat > /etc/issue.net <<'DEFAULT'
 <font color="#00FFCC">================================</font><br>
 <font color="#FF9900"><b>★ PREMIUM SSH / VPN SERVER ★</b></font><br>
 <font color="#00FFCC">================================</font>
 DEFAULT
+  fi
   chmod 644 /etc/issue.net
   mkdir -p /etc/ssh/sshd_config.d
   local sshd_dropin=/etc/ssh/sshd_config.d/99-hometunnel-banner.conf
@@ -176,7 +178,13 @@ DEFAULT
   local unit port dropin expected
   for unit in hometunnel-v6-dropbear dropbear; do
     systemctl cat "$unit" >/dev/null 2>&1 || continue
-    port="$(systemctl cat "$unit" 2>/dev/null | sed -nE 's/.*ExecStart=.*-p ([^ ]+).*/\1/p' | head -n1)"
+    local main_unit="/etc/systemd/system/${unit}.service"
+    [[ -f "$main_unit" ]] || main_unit=""
+    if [[ -n "$main_unit" ]]; then
+      port="$(sed -nE 's/^ExecStart=.*-p ([^ ]+).*/\1/p' "$main_unit" | head -n1)"
+    else
+      port="$(systemctl cat "$unit" 2>/dev/null | sed -nE 's/.*ExecStart=.*-p ([^ ]+).*/\1/p' | head -n1)"
+    fi
     [[ -n "$port" ]] || port=143
     dropin="/etc/systemd/system/${unit}.service.d/99-hometunnel-banner.conf"
     expected="[Service]"$'\n'"ExecStart="$'\n'"ExecStart=/usr/sbin/dropbear -F -E -p ${port} -b /etc/issue.net"
