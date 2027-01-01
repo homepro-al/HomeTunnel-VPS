@@ -29,81 +29,7 @@ read_menu_option() {
   printf -v "$1" '%s' "$value"
 }
 back_item() { printf '  [%b00%b] Back\n' "$YELLOW" "$NC"; }
-
-# Live listener snapshot, refreshed once per dashboard render.
-# Status values: 2 = listening on a public/wildcard address, 1 = loopback only, 0 = closed.
-LIVE_TCP=()
-LIVE_UDP=()
-LIVE_NAT=''
-refresh_live_ports() {
-  LIVE_TCP=(); LIVE_UDP=(); LIVE_NAT=''
-  local netid state recvq sendq local_addr peer addr port val
-  while read -r netid state recvq sendq local_addr peer; do
-    [[ $netid == tcp* || $netid == udp* ]] || continue
-    addr="${local_addr%:*}"; port="${local_addr##*:}"
-    [[ $port =~ ^[0-9]+$ ]] || continue
-    if [[ $addr == 127.* || $addr == '[::1]' || $addr == ::1 ]]; then val=1; else val=2; fi
-    if [[ $netid == tcp* ]]; then
-      (( ${LIVE_TCP[$port]:-0} < val )) && LIVE_TCP[$port]=$val
-    else
-      (( ${LIVE_UDP[$port]:-0} < val )) && LIVE_UDP[$port]=$val
-    fi
-  done <<< "$(ss -tuln 2>/dev/null)"
-  LIVE_NAT="$(iptables -t nat -L -n 2>/dev/null || true)"
-}
-live_port_mark() {
-  local proto="$1" spec="$2" tokens='' token lo hi k st best=0
-  local rest="$spec"
-  while [[ $rest =~ ([0-9]+(-[0-9]+)?)(.*) ]]; do
-    tokens+="${BASH_REMATCH[1]}"$'\n'
-    rest="${BASH_REMATCH[3]}"
-  done
-  [[ -n $tokens ]] || { printf '%s·%s' "$WHITE" "$NC"; return; }
-  while read -r token; do
-    [[ -n $token ]] || continue
-    if [[ $token == *-* ]]; then
-      lo="${token%-*}"; hi="${token#*}"
-      if [[ $proto == tcp || $proto == both ]]; then
-        for k in "${!LIVE_TCP[@]}"; do
-          if (( 10#$k >= 10#$lo && 10#$k <= 10#$hi )); then
-            (( ${LIVE_TCP[$k]:-0} > best )) && best=${LIVE_TCP[$k]}
-          fi
-        done
-      fi
-      if [[ $proto == udp || $proto == both ]]; then
-        for k in "${!LIVE_UDP[@]}"; do
-          if (( 10#$k >= 10#$lo && 10#$k <= 10#$hi )); then
-            (( ${LIVE_UDP[$k]:-0} > best )) && best=${LIVE_UDP[$k]}
-          fi
-        done
-      fi
-      if (( best < 2 )) && [[ -n $LIVE_NAT ]] && [[ $LIVE_NAT =~ (^|[^0-9])($lo|$hi)([^0-9]|$) ]]; then
-        (( best < 1 )) && best=1
-      fi
-    else
-      token=$((10#$token))
-      st=0
-      if [[ $proto == tcp || $proto == both ]]; then
-        (( ${LIVE_TCP[$token]:-0} > st )) && st=${LIVE_TCP[$token]:-0}
-      fi
-      if [[ $proto == udp || $proto == both ]]; then
-        (( ${LIVE_UDP[$token]:-0} > st )) && st=${LIVE_UDP[$token]:-0}
-      fi
-      (( st > best )) && best=$st
-    fi
-  done <<< "$tokens"
-  if (( best == 2 )); then printf '%s✓%s' "$GREEN" "$NC"
-  elif (( best == 1 )); then printf '%s~%s' "$YELLOW" "$NC"
-  else printf '%s✗%s' "$RED" "$NC"
-  fi
-}
-port_row() {
-  local m1='' m2=''
-  [[ -n ${5:-} ]] && m1="$(live_port_mark "$5" "$2") "
-  [[ -n ${6:-} ]] && m2="$(live_port_mark "$6" "$4") "
-  printf '  %b• %-12s%b %b%-24s%b %b• %-12s%b %b%s%b\n' \
-    "$WHITE" "$1" "$NC" "$GREEN" "${m1}${2}" "$NC" "$WHITE" "$3" "$NC" "$GREEN" "${m2}${4}" "$NC"
-}
+port_row() { printf '  %b• %-12s%b %b%-22s%b %b• %-12s%b %b%s%b\n' "$WHITE" "$1" "$NC" "$GREEN" "$2" "$NC" "$WHITE" "$3" "$NC" "$GREEN" "$4" "$NC"; }
 pause() { echo; read -r -p 'Press Enter to continue... ' _; }
 ask_account() { read -r -p 'Username: ' account; read -r -p 'Validity (days): ' validity; }
 primary_domain() { jq -r '.primaryDomain' "$state_dir/routes.json"; }
@@ -171,8 +97,8 @@ show_dns_transport_ports() {
      jq -e '.owner == "eng-eic1"' "$state_dir/icmp.json" >/dev/null 2>&1; then
     icmp_display='ICMP Echo (no port)'
   fi
-  port_row 'VayDNS:' '53 UDP backend' 'Slipstream:' "$slipstream_display" 'udp' 'udp'
-  port_row 'MasterDNS:' "$masterdns_display" 'ICMP + SSH:' "$icmp_display" 'udp' 'tcp'
+  port_row 'VayDNS:' '53 UDP backend' 'Slipstream:' "$slipstream_display"
+  port_row 'MasterDNS:' "$masterdns_display" 'ICMP + SSH:' "$icmp_display"
 }
 
 show_ports() {
@@ -197,19 +123,17 @@ show_ports() {
   printf '  %b%-7s%b %-18s  %b%-6s%b %-12s  %b%-7s%b %s\n' "$WHITE" "OS:" "$NC" "$os_name" "$WHITE" "Arch:" "$NC" "$arch" "$WHITE" "Cores:" "$NC" "$cores"
   printf '  %b%-7s%b %-18s  %b%-6s%b %-12s  %b%-7s%b %bONLINE%b\n' "$WHITE" "IP:" "$NC" "$server_ip" "$WHITE" "Time:" "$NC" "$now" "$WHITE" "Status:" "$NC" "$GREEN" "$NC"
   printf '%b------------------------------ PORTS & PROTOCOLS ------------------------------%b\n' "$RED" "$NC"
-  refresh_live_ports
-  printf '  %b✓%s open   %b~%s local/redirect   %b✗%s closed   (live sockets)\n' "$GREEN" "$NC" "$YELLOW" "$NC" "$RED" "$NC"
-  port_row 'SSH:' '22 , 143' 'DNSTT:' '53 UDP' 'tcp' 'udp'
-  port_row 'SSL:' '443' 'SSH WS TLS:' '443' 'tcp' 'tcp'
-  port_row 'SSH Payload:' '80, 8080, 8880' 'Hysteria 2:' '443 UDP' 'tcp' 'udp'
-  port_row 'SSH WS:' '80,8080,8880,2082,2086' 'BadVPN:' '7300 TCP' 'tcp' 'tcp'
-  port_row 'Hysteria 1:' '20000-50000' 'ZiVPN:' '6000-19999' 'udp' 'udp'
+  port_row 'SSH:' '22 , 143' 'DNSTT:' '53 UDP'
+  port_row 'SSL:' '443' 'SSH WS TLS:' '443'
+  port_row 'SSH Payload:' '80, 8080, 8880' 'Hysteria 2:' '443 UDP'
+  port_row 'SSH WS:' '80,8080,8880,2082,2086' 'BadVPN:' '7300 TCP'
+  port_row 'Hysteria 1:' '20000-50000' 'ZiVPN:' '6000-19999'
   local socksip_display='1195-3999 UDP'
   if [[ -s "$state_dir/udpx-1707-reservation.json" ]] && jq -e '.schema == 1 and .owner == "eng-udpx-1707" and .port == 1707' "$state_dir/udpx-1707-reservation.json" >/dev/null 2>&1; then
     socksip_display='1195-1706,1708-3999 UDP'
   fi
-  port_row 'UDPCustom:' '50001-65535 UDP' 'SocksIP:' "$socksip_display" 'udp' 'udp'
-  port_row 'OpenVPN:' '1194 TCP/UDP' 'OVPN SSL:' '8433' 'both' 'tcp'
+  port_row 'UDPCustom:' '50001-65535 UDP' 'SocksIP:' "$socksip_display"
+  port_row 'OpenVPN:' '1194 TCP/UDP' 'OVPN SSL:' '8433'
   local fastdns_port='' udpx_port='' fastdns_display='Not installed' udpx_display='Not installed'
   if [[ -s "$state_dir/fastdns.json" ]]; then
     fastdns_port="$(jq -r '.port // empty' "$state_dir/fastdns.json")"
@@ -220,14 +144,14 @@ show_ports() {
     [[ $udpx_port =~ ^[0-9]+$ ]] && udpx_display="$udpx_port UDP"
   fi
   if [[ -n $fastdns_port || -n $udpx_port ]]; then
-    port_row 'FAST DNS:' "$fastdns_display" 'UDPx:' "$udpx_display" 'udp' 'udp'
+    port_row 'FAST DNS:' "$fastdns_display" 'UDPx:' "$udpx_display"
   fi
-  port_row 'OVPN WS:' '80,8080,8880,443 TLS' 'WireGuard:' '4000 UDP' 'tcp' 'udp'
+  port_row 'OVPN WS:' '80,8080,8880,443 TLS' 'WireGuard:' '4000 UDP'
   if [[ -s "$state_dir/xray-settings.json" ]]; then
     local shadowsocks_port
-    port_row 'Xray TLS:' '443 TCP' 'REALITY:' '443 TCP' 'tcp' 'tcp'
+    port_row 'Xray TLS:' '443 TCP' 'REALITY:' '443 TCP'
     shadowsocks_port="$(jq -r '.shadowsocks.port // empty' "$state_dir/xray-settings.json")"
-    if [[ $shadowsocks_port =~ ^[0-9]+$ ]]; then port_row 'gRPC TLS:' '443 TCP' 'SS2022:' "$shadowsocks_port TCP" 'tcp' 'tcp'; fi
+    if [[ $shadowsocks_port =~ ^[0-9]+$ ]]; then port_row 'gRPC TLS:' '443 TCP' 'SS2022:' "$shadowsocks_port TCP"; fi
   fi
   local bhttp_label='BHTTP:'
   [[ ! -s "$state_dir/bhttp2-state.json" ]] || bhttp_label='BHTTP v1/v2:'
@@ -245,7 +169,7 @@ show_ports() {
   else
     hcr_display="$hcr_ntls / $hcr_tls"
   fi
-  port_row "$bhttp_label" "$(if [[ -r "$state_dir/bhttp.env" ]]; then source "$state_dir/bhttp.env"; ports="${BHTTP_PORTS:-${BHTTP_PORT:-}}"; printf '%s TCP' "${ports// /, }"; else printf 'not installed'; fi)" 'HCR:' "$hcr_display" 'tcp' 'tcp'
+  port_row "$bhttp_label" "$(if [[ -r "$state_dir/bhttp.env" ]]; then source "$state_dir/bhttp.env"; ports="${BHTTP_PORTS:-$BHTTP_PORT}"; printf '%s TCP' "${ports// /, }"; else printf 'not installed'; fi)" 'HCR:' "$hcr_display"
   show_dns_transport_ports
   printf '%b----------------------------- SYSTEM RESOURCES -----------------------------%b\n' "$RED" "$NC"
   printf '  %bRAM used:%b  %-15s  %bCPU used:%b  %-13s  %bCache:%b  %s\n' "$WHITE" "$NC" "$ram" "$WHITE" "$NC" "$cpu" "$WHITE" "$NC" "$buffer"
