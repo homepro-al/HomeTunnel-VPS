@@ -693,6 +693,26 @@ proto_show_all() {
   echo
   return 0
 }
+# True when the user has at least one account in any installed protocol store.
+proto_has_any() {
+  local u="$1" state="$PROTO_STATE_DIR"
+  [[ -f "$state/hysteria2-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria2-users.json" >/dev/null 2>&1 && return 0
+  [[ -f "$state/hysteria1-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria1-users.json" >/dev/null 2>&1 && return 0
+  [[ -f "$state/wireguard-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/wireguard-users.json" >/dev/null 2>&1 && return 0
+  [[ -f "$state/openvpn-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/openvpn-users.json" >/dev/null 2>&1 && return 0
+  [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]] && jq -e --arg n "$u" '[.[] | .[]? | select(.name == $n)] | length > 0' "$state/xray-users.json" >/dev/null 2>&1 && return 0
+  [[ -f "$state/zivpn-users.json" ]] && jq -e --arg p "$u" 'any(.[]; .password == $p)' "$state/zivpn-users.json" >/dev/null 2>&1 && return 0
+  return 1
+}
+proto_pick_show() {
+  local u="$1"
+  if proto_has_any "$u"; then
+    proto_show_all "$u"
+  else
+    echo "  No protocol accounts yet for '$u'; creating all protocols..."
+    create_all_protocols "$u" 30
+  fi
+}
 # Interactive picker listing every known account across SSH + all protocols.
 proto_show_all_menu() {
   local state="$PROTO_STATE_DIR" u name choose i=1 names=() list
@@ -719,11 +739,11 @@ proto_show_all_menu() {
   if [[ "$choose" =~ ^[0-9]+$ ]]; then
     if ((10#$choose == 0)); then return 0; fi
     if ((10#$choose >= 1 && 10#$choose <= ${#names[@]})); then
-      proto_show_all "${names[$((10#$choose - 1))]}"
+      proto_pick_show "${names[$((10#$choose - 1))]}"
       return 0
     fi
   elif [[ -n "$choose" ]]; then
-    proto_show_all "$choose"
+    proto_pick_show "$choose"
     return 0
   fi
   echo 'Invalid selection.'
@@ -1333,7 +1353,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v35 (all-protocol limits + create-all + show-all-menu + set-cred)' ;;
+  version) echo 'HomeTunnel user-limits v36 (all-protocol limits + create-all + show-all-menu + auto-fill)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
