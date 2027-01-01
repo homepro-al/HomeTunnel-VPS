@@ -82,6 +82,16 @@ used_mb_of() { local b; b="$(db_field "$1" 3 "$DATA_DB")"; [[ "$b" =~ ^[0-9]+$ ]
 #     A journal PID is only accepted while /proc/$pid/comm is still dropbear/sshd
 #     AND the process owns a live established TCP socket, so recycled PIDs from
 #     old logins are never counted or killed.
+proc_uid() {
+  local line
+  while IFS= read -r line; do
+    [[ $line == Uid:* ]] || continue
+    set -- ${line#Uid:}
+    printf '%s' "${1:-0}"
+    return 0
+  done < "$1/status" 2>/dev/null
+  printf '0'
+}
 stat_fields() {
   local st
   st="$(cat "$1/stat" 2>/dev/null)" || return 1
@@ -113,7 +123,7 @@ pid_has_established_tcp() {
     [[ -r "$tcpfile" ]] || continue
     while read -r idx la ra st txq tm ret uid to inode _; do
       [[ "$st" == 01 && "$ra" != 00000000:0000 ]] || continue
-      grep -Fxq "$inode" <<< "$inodes" && return 0
+      [[ $'\n'"$inodes"$'\n' == *$'\n'"$inode"$'\n'* ]] && return 0
     done < "$tcpfile"
   done
   return 1
@@ -163,7 +173,7 @@ proc_session_pids() {
   [[ "$uid" =~ ^[0-9]+$ && "$uid" != -1 ]] || return 0
   for path in /proc/[0-9]*; do
     [[ -r "$path/status" ]] || continue
-    owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
+    owner="$(proc_uid "$path")"
     [[ "$owner" == "$uid" ]] || continue
     stat_fields "$path" || continue
     [[ "$STAT_STATE" != Z ]] || continue
@@ -175,7 +185,7 @@ proc_session_pids() {
     fi
     ppid="$STAT_PPID"
     [[ "$ppid" =~ ^[0-9]+$ ]] || continue
-    powner="$(awk '/^Uid:/ {print $2; exit}' "/proc/$ppid/status" 2>/dev/null)"
+    powner="$(proc_uid "/proc/$ppid")"
     [[ "$powner" == "$uid" ]] && continue
     ancestor_is_ssh "$ppid" || continue
     pid="${path##*/}"
@@ -291,7 +301,7 @@ proto_quota_sync() {
       passwd -l "$u" </dev/null >/dev/null 2>&1 || :
     else
       proto_lock_remove "$u"
-      status="$(passwd -S "$u" 2>/dev/null | awk '{print $2}')"
+      status="$(passwd -S "$u" 2>/dev/null || true)"; status="${status#* }"; status="${status%% *}"
       [[ "$status" == "L" ]] && passwd -u "$u" </dev/null >/dev/null 2>&1 || :
     fi
   done < "$DATA_DB"
@@ -1014,13 +1024,19 @@ while true; do
       [[ "$u" == "root" || "$u" == "ubuntu" ]] && continue
       limit_mb=${limit_mb:-5120}; used_bytes=${used_bytes:-0}
       if (( used_bytes / 1048576 < limit_mb )); then
-        [[ "$(passwd -S "$u" </dev/null 2>/dev/null | awk '{print $2}')" == "L" ]] && passwd -u "$u" </dev/null >/dev/null 2>&1 || :
+        pwst="$(passwd -S "$u" </dev/null 2>/dev/null || true)"; pwst="${pwst#* }"; pwst="${pwst%% *}"
+        [[ "$pwst" == "L" ]] && passwd -u "$u" </dev/null >/dev/null 2>&1 || :
       fi
       curr_sum=0
       while IFS= read -r pid; do
         [[ -f "/proc/$pid/io" ]] || continue
-        r_char=$(awk '/^rchar:/ {print $2}' "/proc/$pid/io" 2>/dev/null)
-        w_char=$(awk '/^wchar:/ {print $2}' "/proc/$pid/io" 2>/dev/null)
+        r_char=0; w_char=0
+        while IFS= read -r io_line; do
+          case "$io_line" in
+            rchar:*) r_char="${io_line#rchar:}"; r_char="${r_char// /}" ;;
+            wchar:*) w_char="${io_line#wchar:}"; w_char="${w_char// /}" ;;
+          esac
+        done < "/proc/$pid/io" 2>/dev/null
         curr=$(( ${r_char:-0} + ${w_char:-0} ))
         track="/tmp/.ht_io_${pid}"
         [[ -f "$track" ]] && last=$(cat "$track" 2>/dev/null) || last=0
@@ -1425,7 +1441,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v42 (shared session cache: fewer daemon forks)' ;;
+  version) echo 'HomeTunnel user-limits v43 (zero-fork /proc parsing)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1486,7 +1502,7 @@ case "${1:-limits}" in
     for path in /proc/[0-9]*; do
       comm="$(cat "$path/comm" 2>/dev/null)"
       [[ $comm == dropbear || $comm == sshd || $comm == bash || $comm == sh ]] || continue
-      owner="$(awk '/^Uid:/ {print $2; exit}' "$path/status" 2>/dev/null)"
+      owner="$(proc_uid "$path")"
       stat_fields "$path" || continue
       printf '  pid=%-7s ppid=%-7s uid=%-6s comm=%-12s state=%s\n' "${path##*/}" "$STAT_PPID" "$owner" "$comm" "$STAT_STATE"
     done
