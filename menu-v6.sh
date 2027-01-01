@@ -112,9 +112,9 @@ show_ports() {
   os_name="${os_name^^}"; arch="$(uname -m)"; cores="$(nproc 2>/dev/null || echo '?')"; now="$(date -u '+%H:%M GMT')"
   ram="$(free 2>/dev/null | awk '/^Mem:/ {printf "%.1f%%", ($3/$2)*100}' || echo n/a)"
   buffer="$(free -m 2>/dev/null | awk '/^Mem:/ {print ($6+$7) "M"}' || echo n/a)"
-  # Sample over ~0.6s (idle+iowait) so tickless kernels do not report a false 100%.
+  # Average over ~2s (idle+iowait) so short bursts/tickless kernels do not report a false 100%.
   read -r total idle < <(awk '/^cpu / {t=0; for(i=2;i<=NF;i++) t+=$i; print t,$5+$6; exit}' /proc/stat)
-  sleep 0.6
+  sleep 2
   read -r total2 idle2 < <(awk '/^cpu / {t=0; for(i=2;i<=NF;i++) t+=$i; print t,$5+$6; exit}' /proc/stat)
   work=$((total2-total)); ((work>0)) && cpu="$(awk -v i="$idle2" -v p="$idle" -v t="$work" 'BEGIN {v=100-(i-p)*100/t; if(v<0)v=0; if(v>100)v=100; printf "%.1f%%", v}')" || cpu='n/a'
   line
