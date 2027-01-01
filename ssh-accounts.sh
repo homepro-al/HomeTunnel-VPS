@@ -285,6 +285,7 @@ case "$action" in
     chage -E "$expiry" "$user"
     commit "$(jq --arg name "$user" --arg expiry "$expiry" 'map(if .name == $name then .expiresAt=$expiry else . end)' "$store")"
     ensure_limit_daemons || :
+    bash "$limits_helper" reset-data "$user" || echo 'Warning: could not reset used data.' >&2
     ;;
   delete|delete-certificate)
     managed "$user" || die "account is not v6-managed"
