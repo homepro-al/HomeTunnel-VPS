@@ -187,6 +187,16 @@ session_pids() {
   local user="$1"
   { proc_session_pids "$user"; journal_session_pids "$user"; } | awk 'NF && !seen[$0]++'
 }
+refresh_sessions() {
+  local u tmp
+  [[ -f "$DATA_DB" ]] || return 0
+  while IFS=: read -r u _; do
+    [[ -n "$u" && "$u" != root && "$u" != ubuntu ]] || continue
+    tmp="/tmp/.ht_sessions_$u.tmp.$$"
+    session_pids "$u" > "$tmp" 2>/dev/null || :
+    mv -f "$tmp" "/tmp/.ht_sessions_$u" 2>/dev/null || rm -f "$tmp"
+  done < "$DATA_DB"
+}
 online_count() {
   local u="$1" n=0 pid
   while IFS= read -r pid; do [[ -n "$pid" ]] && (( n++ )); done <<< "$(session_pids "$u")"
@@ -997,6 +1007,7 @@ LIMIT_DB=/etc/ssh-limit/user_data_limits.db
 IDLE_TTL="${HT_IDLE_TTL:-300}"
 tick=0
 while true; do
+  bash /usr/local/bin/ht-user-limits.sh refresh-sessions </dev/null >/dev/null 2>&1 || :
   if [[ -f "$LIMIT_DB" ]]; then
     while IFS=: read -r u limit_mb used_bytes; do
       [[ -z "$u" || "$u" =~ ^# ]] && continue
@@ -1032,7 +1043,7 @@ while true; do
             date +%s > "$seen_file"
           fi
         fi
-      done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u" </dev/null)"
+      done <<< "$(cat "/tmp/.ht_sessions_$u" 2>/dev/null)"
       if (( curr_sum > 0 )); then
         used_bytes=$(( used_bytes + curr_sum ))
         tmp="$(mktemp "${LIMIT_DB}.XXXXXX")"
@@ -1040,7 +1051,7 @@ while true; do
         mv -f "$tmp" "$LIMIT_DB"
         used_mb=$(( used_bytes / 1048576 ))
         if (( used_mb >= limit_mb )); then
-          while IFS= read -r pid; do kill -9 "$pid" 2>/dev/null || :; done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$u" </dev/null)"
+          while IFS= read -r pid; do kill -9 "$pid" 2>/dev/null || :; done <<< "$(cat "/tmp/.ht_sessions_$u" 2>/dev/null)"
           passwd -l "$u" </dev/null >/dev/null 2>&1 || :
         fi
       fi
@@ -1067,7 +1078,7 @@ while true; do
       [[ -z "$user" || "$user" =~ ^# ]] && continue
       [[ "$user" == "root" || "$user" == "ubuntu" ]] && continue
       max_dev=${max_dev:-1}
-      pids=(); while IFS= read -r pid; do pids+=("$pid"); done <<< "$(bash /usr/local/bin/ht-user-limits.sh session-pids "$user" </dev/null)"
+      pids=(); while IFS= read -r pid; do pids+=("$pid"); done <<< "$(cat "/tmp/.ht_sessions_$user" 2>/dev/null)"
       count=${#pids[@]}
       if (( count > max_dev )); then
         for (( i=0; i<count-max_dev; i++ )); do kill -9 "${pids[$i]}" 2>/dev/null || :; done
@@ -1414,7 +1425,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v41 (journal cache 6s + banner refresh throttle)' ;;
+  version) echo 'HomeTunnel user-limits v42 (shared session cache: fewer daemon forks)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1426,6 +1437,7 @@ case "${1:-limits}" in
   clean-service-rows) purge_service_rows ;;
   online) online_count "${2:-}" ;;
   session-pids) session_pids "${2:-}" ;;
+  refresh-sessions) refresh_sessions ;;
   sync) proto_sync_user "${2:-}" ;;
   create-all) create_all_protocols "${2:-}" "${3:-30}" ;;
   show-all) proto_show_all "${2:-}" ;;
@@ -1485,5 +1497,5 @@ case "${1:-limits}" in
     echo 'BANNER:'
     grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
       | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
