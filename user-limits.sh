@@ -131,7 +131,7 @@ journal_session_pids() {
   local cache=/tmp/.ht_journal_auth_cache now mtime tmp
   now="$(date +%s)"
   mtime="$(stat -c %Y "$cache" 2>/dev/null || echo 0)"
-  if [[ -f "$cache" ]] && (( now - mtime < 2 )); then
+  if [[ -f "$cache" ]] && (( now - mtime < 6 )); then
     auth_lines="$(cat "$cache" 2>/dev/null || true)"
   else
     journal_units
@@ -896,6 +896,10 @@ print("%.1f|%.2f|%.1f|%.2f" % (u_mb, u_gb, t_gb, r_gb))' "$used_bytes" "$total_m
 <font color="#00FFCC">================================</font>
 BANNER
   chmod 644 "$tmp_banner"
+  if [[ -f /etc/issue.net ]] && cmp -s "$tmp_banner" /etc/issue.net; then
+    rm -f "$tmp_banner"
+    return 0
+  fi
   mv -f "$tmp_banner" /etc/issue.net
 }
 
@@ -1050,7 +1054,7 @@ while true; do
       [[ -d "/proc/$p" ]] || rm -f "$sf" "/tmp/.ht_io_$p"
     done
   }
-  sleep 3
+  sleep 5
 done
 DAEMON
 )"
@@ -1071,7 +1075,7 @@ while true; do
       bash /usr/local/bin/ht-user-limits.sh proto-devices "$user" "$max_dev" </dev/null >/dev/null 2>&1 || :
     done < "$LIMIT_DB"
   fi
-  sleep 4
+  sleep 6
 done
 DAEMON
 )"
@@ -1103,20 +1107,30 @@ while true; do
       last_rate=""
     fi
   fi
-  sleep 4
+  sleep 5
 done
 DAEMON
 )"
   write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
 set -uo pipefail
 extract_user() {
-  journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 30 --no-pager 2>/dev/null \
+  local cache=/tmp/.ht_journal_auth_cache now mtime lines tmp
+  now="$(date +%s)"; mtime="$(stat -c %Y "$cache" 2>/dev/null || echo 0)"
+  if [[ -f "$cache" ]] && (( now - mtime < 6 )); then
+    lines="$(cat "$cache" 2>/dev/null || true)"
+  else
+    lines="$(journalctl -u dropbear -u hometunnel-v6-dropbear -u ssh -n 3000 --no-pager -o short-iso 2>/dev/null | tail -n 1000)"
+    tmp="$cache.tmp.$$"
+    printf '%s\n' "$lines" > "$tmp" && mv -f "$tmp" "$cache" || rm -f "$tmp"
+  fi
+  printf '%s\n' "$lines" \
     | grep -ioE "(password auth succeeded for '|accepted (password|publickey) for )[a-zA-Z0-9_-]+" \
     | sed -E "s/.*for '?([a-zA-Z0-9_-]+)$/\1/" | grep -v -E '^(ubuntu|root)$' | tail -n1
 }
 banner_user_file=/tmp/.ht_banner_user
 last_user="$(extract_user)"
 [[ -z "$last_user" ]] && last_user="$(awk -F: '$1 != "" {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null)"
+last_banner_user=''; last_refresh=0
 while true; do
   current="$(extract_user)"
   if [[ -n "$current" && "$current" != "$(cat "$banner_user_file" 2>/dev/null)" ]]; then
@@ -1124,10 +1138,12 @@ while true; do
   fi
   u="$(cat "$banner_user_file" 2>/dev/null)"
   [[ -z "$u" ]] && u="$last_user"
-  if [[ -n "$u" ]]; then
+  now="$(date +%s)"
+  if [[ -n "$u" ]] && { [[ "$u" != "$last_banner_user" ]] || (( now - last_refresh >= 30 )); }; then
     bash /usr/local/bin/ht-user-limits.sh set-banner "$u" </dev/null >/dev/null 2>&1 || :
+    last_banner_user="$u"; last_refresh="$now"
   fi
-  sleep 5
+  sleep 6
 done
 DAEMON
 )"
@@ -1398,7 +1414,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v40 (explicit protocol status + all-protocol menu creation)' ;;
+  version) echo 'HomeTunnel user-limits v41 (journal cache 6s + banner refresh throttle)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
