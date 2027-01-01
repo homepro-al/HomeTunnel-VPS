@@ -461,11 +461,11 @@ DAEMON
   for name in data-tracker device-limiter speed-limiter live-banner; do
     systemctl enable --now "ht-${name}.service" || echo "[!] Could not enable ht-${name}.service"
   done
-  if [[ "${HT_LIMITS_DAEMON_CHANGED:-0}" == 1 ]]; then
-    for name in data-tracker device-limiter speed-limiter live-banner; do
-      systemctl restart "ht-${name}.service" || echo "[!] Could not restart ht-${name}.service"
-    done
-  fi
+  # Always restart: a previously written daemon unit/script can still be running
+  # an older in-memory version even when its files on disk are unchanged.
+  for name in data-tracker device-limiter speed-limiter live-banner; do
+    systemctl restart "ht-${name}.service" || echo "[!] Could not restart ht-${name}.service"
+  done
   for name in data-tracker device-limiter speed-limiter live-banner; do
     systemctl is-active --quiet "ht-${name}.service" || echo "[!] ht-${name}.service is not running"
   done
@@ -737,8 +737,9 @@ case "${1:-limits}" in
       unit="ht-${n}.service"
       active="$(systemctl is-active "$unit" 2>/dev/null || echo inactive)"
       enabled="$(systemctl is-enabled "$unit" 2>/dev/null || echo disabled)"
+      pid="$(systemctl show "$unit" -p MainPID --value 2>/dev/null || echo 0)"
       [[ -f "$UNIT_DIR/$unit" ]] || enabled='no-unit-file'
-      printf '  %-16s active=%-10s enabled=%s\n' "$n" "$active" "$enabled"
+      printf '  %-16s active=%-10s enabled=%-10s pid=%s\n' "$n" "$active" "$enabled" "$pid"
     done
     echo 'SESSIONS:'
     while IFS=: read -r u _; do
