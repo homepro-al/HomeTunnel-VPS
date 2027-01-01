@@ -671,12 +671,15 @@ proto_show_all() {
     echo "  Username    : $u"
     echo "  Password    : ${pass:-<use OpenVPN menu to reset password>}"
     echo "  Profiles    : /etc/openvpn/clients/$u-{udp,tcp,tunnelguard}.ovpn"
+    echo "  Note        : The profile printed below is TCP 1194 (use udp profile only for Direct UDP mode)."
     [[ -f "/etc/openvpn/clients/$u-fastdns.ovpn" ]] && echo "  FastDNS     : /etc/openvpn/clients/$u-fastdns.ovpn (certificate-only)"
     echo "  Certificate : CA and tls-crypt PEM certs are embedded inside every .ovpn profile; import the file directly."
-    if [[ -f "/etc/openvpn/clients/$u-udp.ovpn" ]]; then
-      echo '  ---- BEGIN /etc/openvpn/clients/'"$u"'-udp.ovpn ----'
-      cat "/etc/openvpn/clients/$u-udp.ovpn"
-      echo '  ---- END /etc/openvpn/clients/'"$u"'-udp.ovpn ----'
+    local ovpn_profile="/etc/openvpn/clients/$u-tcp.ovpn"
+    [[ -f "$ovpn_profile" ]] || ovpn_profile="/etc/openvpn/clients/$u-udp.ovpn"
+    if [[ -f "$ovpn_profile" ]]; then
+      echo '  ---- BEGIN '"$ovpn_profile"' ----'
+      cat "$ovpn_profile"
+      echo '  ---- END '"$ovpn_profile"' ----'
     fi
   fi
   if [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]] && \
@@ -1392,7 +1395,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v38 (orphan cleanup + journal cache)' ;;
+  version) echo 'HomeTunnel user-limits v39 (show TCP ovpn profile)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
