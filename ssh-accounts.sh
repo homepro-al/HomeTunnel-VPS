@@ -307,6 +307,10 @@ case "$action" in
     commit "$(jq --arg name "$user" --arg dev "$device_limit" --arg gb "$quota_gb" --arg speed "$speed_mbps" \
       'map(if .name == $name then .deviceLimit=$dev | .quotaGb=$gb | .speedMbps=$speed else . end)' "$store")"
     echo "Limits updated for $user."
+    read -r -p 'Reset used data to 0 MB? [y/N] ' reset_used
+    if [[ "$reset_used" =~ ^[Yy]$ ]]; then
+      bash "$limits_helper" reset-data "$user" || echo 'Warning: could not reset used data.' >&2
+    fi
     ;;
 esac
 case "$action" in

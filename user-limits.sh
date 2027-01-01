@@ -1296,7 +1296,7 @@ manage_user_limits() {
           else echo 'Invalid quota.'; fi ;;
       3) read_int '  New speed in Mbps (0 = unlimited): ' ns 0 100000 && db_put "$SPEED_DB" "$u" "$u:$ns" \
            && sync_store_limits "$u" && update_banner "$u" && echo 'Speed limit updated.' ;;
-       4) db_put "$DATA_DB" "$u" "$u:$cur_q:0" && passwd -u "$u" >/dev/null 2>&1 || :; proto_quota_sync; echo 'Used data reset to 0 MB.' ;;
+       4) reset_user_data "$u" ;;
       5) read_int '  New expiry in days (0 = lifetime): ' nd 0 36500
          if (( nd == 0 )); then chage -E -1 "$u" 2>/dev/null && echo 'Expiry set to lifetime.'
          else chage -E "$(date -d "+${nd} days" +%Y-%m-%d)" "$u" 2>/dev/null && echo "Expiry set to +${nd} days."; fi ;;
@@ -1420,6 +1420,9 @@ user_manager_menu() {
           new_mb="$(awk -v q="$nq" 'BEGIN {printf "%.0f", q * 1024}')"; (( new_mb < 1 )) && new_mb=100
           db_put "$DATA_DB" "$u" "$u:$new_mb:0"
           passwd -u "$u" >/dev/null 2>&1 || :
+          sync_store_limits "$u"
+          proto_quota_sync
+          update_banner "$u"
           echo -e "${GREEN}Quota renewed for '$u' to ${nq} GB.${PLAIN}"
         fi
         pause_ ;;
@@ -1434,6 +1437,17 @@ user_manager_menu() {
       *) echo 'Invalid option.' ;;
     esac
   done
+}
+
+reset_user_data() {
+  local u="$1" cur_q
+  valid_user "$u" || return 1
+  cur_q="$(db_field "$u" 2 "$DATA_DB")"; [[ "$cur_q" =~ ^[0-9]+$ ]] || cur_q=5120
+  db_put "$DATA_DB" "$u" "$u:$cur_q:0"
+  passwd -u "$u" >/dev/null 2>&1 || :
+  proto_quota_sync
+  update_banner "$u"
+  echo "Used data reset to 0 MB for '$u'."
 }
 
 set_user_limits() {
@@ -1471,7 +1485,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v45 (banner on every SSH port/backend)' ;;
+  version) echo 'HomeTunnel user-limits v46 (renew + edit-limits used-data reset)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1502,6 +1516,7 @@ case "${1:-limits}" in
   proto-devices) proto_device_enforce "${2:-}" "${3:-1}" ;;
   proto-online) proto_online_total "${2:-}" ;;
   set-banner) update_banner "${2:-}" ;;
+  reset-data) reset_user_data "${2:-}" ;;
   banner) cat /etc/issue.net 2>/dev/null || echo 'No banner file found.' ;;
   diag)
     echo "LIMIT_DB=$LIMIT_DB"; cat "$LIMIT_DB" 2>/dev/null || :
@@ -1555,5 +1570,5 @@ case "${1:-limits}" in
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -n1 || echo NO)"
     printf '  %-32s %s\n' 'ssh-backend (2222)' \
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/hometunnel-v6/sshd-backend.conf 2>/dev/null | tail -n1 || echo NO)" ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|reset-data USER|banner|diag}" >&2; exit 1 ;;
 esac
