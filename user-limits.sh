@@ -621,7 +621,7 @@ proto_head() {
 }
 # Show every installed protocol's connection details for one user, one block each.
 proto_show_all() {
-  local u="$1" state="$PROTO_STATE_DIR" domain line pass obfs cfg
+  local u="$1" state="$PROTO_STATE_DIR" domain line pass obfs cfg shown=0
   valid_user "$u" || { echo 'invalid username' >&2; return 1; }
   domain="${V6_DOMAIN:-$(jq -r '.primaryDomain // empty' "$state/routes.json" 2>/dev/null || true)}"
   echo '=============================================================='
@@ -630,6 +630,7 @@ proto_show_all() {
   echo " Shared limits : $(db_field "$u" 2 "$LIMIT_DB") device(s), $(awk -v b="$(db_field "$u" 2 "$DATA_DB")" 'BEGIN {printf "%.2f", b/1024}') GB, $(speed_text "$u")"
   if [[ -f "$state/hysteria2-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria2-users.json" >/dev/null 2>&1; then
     proto_head '[1] HYSTERIA 2  (UDP 443)'
+    shown=1
     echo "  Host : ${domain:-<domain>}"
     line="$(cat "/etc/hysteria2/clients/$u.uri" 2>/dev/null || true)"
     [[ -z "$line" ]] && line="$(bash "$LIB_DIR/hysteria2-accounts.sh" uri "$u" 2>/dev/null || true)"
@@ -637,6 +638,7 @@ proto_show_all() {
   fi
   if [[ -f "$state/hysteria1-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria1-users.json" >/dev/null 2>&1; then
     proto_head '[2] HYSTERIA 1  (UDP 20000-50000)'
+    shown=1
     pass="$(jq -r --arg n "$u" '.[] | select(.name == $n) | .password // empty' "$state/hysteria1-users.json" 2>/dev/null || true)"
     [[ -z "$pass" ]] && pass="$(proto_cred_get "$state" "$u" hysteria1)"
     obfs="$(jq -r '.inbounds[0].obfs // empty' /etc/hysteria1/config.json 2>/dev/null || true)"
@@ -646,12 +648,14 @@ proto_show_all() {
   fi
   if [[ -f "$state/wireguard-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/wireguard-users.json" >/dev/null 2>&1; then
     proto_head '[3] WIREGUARD  (UDP)'
+    shown=1
     echo "  Link   : $(bash "$LIB_DIR/wireguard-accounts.sh" link "$u" 2>/dev/null || true)"
     echo "  Config : /etc/wireguard/clients/$u.conf"
     [[ -f "/etc/wireguard/clients/$u.conf" ]] && grep -E '^(Address|DNS|Endpoint) = ' "/etc/wireguard/clients/$u.conf" | sed 's/^/  /'
   fi
   if [[ -f "$state/openvpn-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/openvpn-users.json" >/dev/null 2>&1; then
     proto_head '[4] OPENVPN  (UDP/TCP 1194)'
+    shown=1
     pass="$(proto_cred_get "$state" "$u" openvpn)"
     echo "  Host        : ${domain:-<domain>}"
     echo "  Ports       : UDP 1194 / TCP 1194 | SSL Direct 8433 | BShield WS 80,8080,8880 /openvpn"
@@ -669,14 +673,22 @@ proto_show_all() {
   if [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]] && \
      jq -e --arg n "$u" '[.[] | .[]? | select(.name == $n)] | length > 0' "$state/xray-users.json" >/dev/null 2>&1; then
     proto_head '[5] XRAY  (combined: VLESS / VMess / Trojan / Shadowsocks)'
+    shown=1
     bash "$LIB_DIR/xray-accounts.sh" links combined "$u" 2>/dev/null || true
   fi
   if [[ -f "$state/zivpn-users.json" ]] && jq -e --arg p "$u" 'any(.[]; .password == $p)' "$state/zivpn-users.json" >/dev/null 2>&1; then
     proto_head '[6] ZIVPN / ZIUDP  (UDP 6000-19999, control 5667)'
+    shown=1
     obfs="$(jq -r '.obfs // empty' /etc/zivpn/config.json 2>/dev/null || true)"
     echo "  Host     : ${domain:-<domain>}"
     echo "  Password : $u  (password ONLY - no separate username field)"
     echo "  Obfs     : ${obfs:-${V6_ZIVPN_OBFS:-hometunnel-zivpn}}"
+  fi
+  if (( shown == 0 )); then
+    echo
+    echo "  No protocol accounts found for '$u'."
+    echo "  Create all protocols for this user with:"
+    echo "    bash $LIB_DIR/user-limits.sh create-all $u 30"
   fi
   echo
   return 0
@@ -1244,12 +1256,15 @@ user_manager_menu() {
         db_put "$SPEED_DB" "$u" "$u:$sl"
         passwd -u "$u" >/dev/null 2>&1 || :
         proto_quota_sync
-        echo -e "${GREEN}User '$u' created with ${qg} GB quota.${PLAIN}"; pause_ ;;
+        echo -e "${GREEN}User '$u' created with ${qg} GB quota.${PLAIN}"
+        create_all_protocols "$u" "$exp_days"
+        pause_ ;;
       2)
         pick_user || continue
         u="$selected_user"
         read -r -p "  Delete '$u' and all its sessions? [y/N] " confirm
         if [[ "$confirm" =~ ^[Yy]$ ]]; then
+          remove_all_protocols "$u"
           passwd -l "$u" </dev/null >/dev/null 2>&1 || :
           pkill -9 -u "$u" 2>/dev/null || :
           userdel -f -r "$u" 2>/dev/null || :
@@ -1318,7 +1333,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v33 (all-protocol limits + create-all + show-all-menu + set-cred)' ;;
+  version) echo 'HomeTunnel user-limits v35 (all-protocol limits + create-all + show-all-menu + set-cred)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
