@@ -646,6 +646,7 @@ proto_show_all() {
   fi
   if [[ -f "$state/wireguard-users.json" ]] && jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/wireguard-users.json" >/dev/null 2>&1; then
     proto_head '[3] WIREGUARD  (UDP)'
+    echo "  Link   : $(bash "$LIB_DIR/wireguard-accounts.sh" link "$u" 2>/dev/null || true)"
     echo "  Config : /etc/wireguard/clients/$u.conf"
     [[ -f "/etc/wireguard/clients/$u.conf" ]] && grep -E '^(Address|DNS|Endpoint) = ' "/etc/wireguard/clients/$u.conf" | sed 's/^/  /'
   fi
@@ -679,6 +680,41 @@ proto_show_all() {
   fi
   echo
   return 0
+}
+# Interactive picker listing every known account across SSH + all protocols.
+proto_show_all_menu() {
+  local state="$PROTO_STATE_DIR" u name choose i=1 names=() list
+  [[ -t 0 ]] || { echo 'Interactive menu requires a terminal.' >&2; return 1; }
+  list="$(
+    {
+      [[ -f "$state/ssh-users.json" ]] && jq -r '.[] | select(.accountType != "certificate") | .name' "$state/ssh-users.json" 2>/dev/null
+      for name in hysteria1 hysteria2 wireguard openvpn; do
+        [[ -f "$state/${name}-users.json" ]] && jq -r '.[].name?' "$state/${name}-users.json" 2>/dev/null
+      done
+      [[ -f "$state/zivpn-users.json" ]] && jq -r '.[].password?' "$state/zivpn-users.json" 2>/dev/null
+      [[ -f "$state/xray-users.json" ]] && jq -r '.[] | .[]? | .name?' "$state/xray-users.json" 2>/dev/null
+    } | sed '/^$/d' | sort -u
+  )"
+  mapfile -t names <<< "$list"
+  [[ ${#names[@]} -eq 1 && -z "${names[0]}" ]] && names=()
+  if ((${#names[@]} == 0)); then echo 'No accounts found.'; return 0; fi
+  echo '=============================================================='
+  echo ' SELECT ACCOUNT TO SHOW ALL-PROTOCOL INFO'
+  echo '=============================================================='
+  for u in "${names[@]}"; do printf '  [%02d] %s\n' "$i" "$u"; ((i++)); done
+  echo '  [00] Back'
+  read -r -p '  ► Select account: ' choose || return 0
+  if [[ "$choose" =~ ^[0-9]+$ ]]; then
+    if ((10#$choose == 0)); then return 0; fi
+    if ((10#$choose >= 1 && 10#$choose <= ${#names[@]})); then
+      proto_show_all "${names[$((10#$choose - 1))]}"
+      return 0
+    fi
+  elif [[ -n "$choose" ]]; then
+    proto_show_all "$choose"
+    return 0
+  fi
+  echo 'Invalid selection.'
 }
 # Create the same account name on every installed protocol, inheriting the
 # shared limits. ZiVPN is password-only, so its password IS the username.
@@ -1282,7 +1318,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v29 (all-protocol limits + create-all + show-all)' ;;
+  version) echo 'HomeTunnel user-limits v32 (all-protocol limits + create-all + show-all-menu)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1297,6 +1333,7 @@ case "${1:-limits}" in
   sync) proto_sync_user "${2:-}" ;;
   create-all) create_all_protocols "${2:-}" "${3:-30}" ;;
   show-all) proto_show_all "${2:-}" ;;
+  show-all-menu) proto_show_all_menu ;;
   remove-all) remove_all_protocols "${2:-}" ;;
   proto-collect) proto_collect "${2:-0}" ;;
   proto-status) proto_status "${2:-}" ;;
@@ -1345,5 +1382,5 @@ case "${1:-limits}" in
     echo 'BANNER:'
     grep -E 'Used Data|Remaining Data|Device Limit|Speed Limit' /etc/issue.net 2>/dev/null \
       | sed -E 's/<[^>]*>//g' | head -n 4 || : ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|remove-all USER|online USER|session-pids USER|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|banner|diag}" >&2; exit 1 ;;
 esac
