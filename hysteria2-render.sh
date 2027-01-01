@@ -8,12 +8,13 @@ config=/etc/hysteria2/config.yaml
 cert_file="${V6_CERT_FILE:-${V6_STORED_CERT_FILE:-/etc/certificates/main.crt}}"
 key_file="${V6_KEY_FILE:-${V6_STORED_KEY_FILE:-/etc/certificates/main.key}}"
 obfs="${V6_HYSTERIA2_OBFS:-}"
+locked="$(awk 'NF && $1 !~ /^#/ {print $1}' /etc/ssh-limit/user_locked.db 2>/dev/null | jq -R . 2>/dev/null | jq -s . 2>/dev/null || echo '[]')"
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 [[ -f "$store" ]] || { echo 'Hysteria 2 is not installed' >&2; exit 1; }
 install -d -m 700 /etc/hysteria2
 {
   printf 'listen: :443\ntls:\n  cert: %s\n  key: %s\nauth:\n  type: userpass\n  userpass:\n' "$cert_file" "$key_file"
-  jq -r '.[] | "    \(.name): \(.password)"' "$store"
+  jq -r --argjson locked "$locked" '.[] | select(.name as $n | ($locked | index($n)) | not) | "    \(.name): \(.password)"' "$store"
   if [[ -n "$obfs" ]]; then printf 'obfs:\n  type: salamander\n  salamander:\n    password: %s\n' "$obfs"; fi
   printf 'masquerade:\n  type: proxy\n  proxy:\n    url: https://www.cloudflare.com/\n    rewriteHost: true\n'
 } > "$config"

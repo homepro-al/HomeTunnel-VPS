@@ -37,7 +37,8 @@ render() {
   cert="${V6_CERT_FILE:-${V6_STORED_CERT_FILE:-}}"
   key="${V6_KEY_FILE:-${V6_STORED_KEY_FILE:-}}"
   [[ -s "$cert" && -s "$key" ]] || die 'saved certificate paths are missing; run install-v6.sh with V6_CERT_FILE and V6_KEY_FILE'
-  users="$(jq -r '[.[].password] | @json' "$store")"
+  locked="$(awk 'NF && $1 !~ /^#/ {print $1}' /etc/ssh-limit/user_locked.db 2>/dev/null | jq -R . 2>/dev/null | jq -s . 2>/dev/null || echo '[]')"
+  users="$(jq -r --argjson locked "$locked" '[.[] | select(.password as $p | ($locked | index($p)) | not) | .password] | @json' "$store")"
   tmp="$(mktemp /etc/zivpn/config.json.XXXXXX)"
   jq -n --arg cert "$cert" --arg key "$key" --arg obfs "${V6_ZIVPN_OBFS:-hometunnel-zivpn}" --argjson users "$users" '{listen:":5667",cert:$cert,key:$key,obfs:$obfs,auth:{mode:"passwords",config:$users}}' > "$tmp"
   chmod 600 "$tmp"; mv -f "$tmp" "$config"
@@ -71,5 +72,6 @@ case "$action" in
     tmp="$(mktemp "$state_dir/.zivpn-users.XXXXXX")"; jq --arg p "$password" 'map(select(.password != $p))' "$store" > "$tmp"; commit "$tmp"; render; echo 'ZiVPN account deleted'
     ;;
   list) jq -r '.[] | [.password,.expiresAt] | @tsv' "$store" | ui_table PASSWORD,EXPIRES ;;
+  apply-locks) render ;;
   *) die 'usage: zivpn-accounts.sh {create PASSWORD DAYS|renew PASSWORD DAYS|delete PASSWORD|list}' ;;
 esac

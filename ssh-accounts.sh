@@ -224,6 +224,7 @@ case "$action" in
       ensure_limit_daemons || echo 'Warning: limit daemons could not be started; run option 06 -> 06 later.' >&2
       bash "$limits_helper" remove-user "$user" >/dev/null 2>&1 || :
       apply_user_limits "$user" "$device_limit" "$quota_gb" "$speed_mbps" || echo 'Warning: limits could not be applied.' >&2
+      all_proto_report="$(bash "$limits_helper" create-all "$user" "$days" 2>&1 || true)"
     fi
     if [[ $action == create-certificate ]]; then
       unset password hash
@@ -269,6 +270,11 @@ case "$action" in
     printf '  %bPayload Enhanced:%b\n  %bGET / HTTP/1.1[crlf]Host: bug.com[crlf][crlf]PATCH / HTTP/1.1[crlf]Host: %s[crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]%b\n' "$BOLD" "$NC" "$YELLOW" "$domain" "$NC"
     printf '%b--------------------------------------------------------------%b\n' "$CYAN" "$NC"
     python3 "$script_dir/account-protocol-details.py" --state-dir "$state_dir" --ip "$slowdns_ip" --ns "$slowdns_ns" --auth password
+    if [[ -n "${all_proto_report:-}" ]]; then
+      printf '%b--------------------------------------------------------------%b\n' "$CYAN" "$NC"
+      printf '%bALL-PROTOCOL ACCOUNTS%b\n' "$BOLD" "$NC"
+      printf '%s\n' "$all_proto_report"
+    fi
     printf '%b══════════════════════════════════════════════════════════════%b\n' "$GREEN" "$NC"
     unset password hash
     ;;
@@ -286,6 +292,7 @@ case "$action" in
     managed "$user" || die "account is not v6-managed"
     delete_system_account "$user" || die "could not delete account; its managed record was retained"
     clear_user_limits "$user"
+    bash "$limits_helper" remove-all "$user" >/dev/null 2>&1 || :
     commit "$(jq --arg name "$user" '[.[] | select(.name != $name)]' "$store")"
     ;;
   limits)

@@ -80,6 +80,9 @@ def authenticate(state,credential_file,env,now=None,password_only=False):
             now = dt.datetime.now() if password_only else dt.datetime.now(dt.timezone.utc)
         today = now.date().isoformat()
         if not user or user['expiresAt']<today:return False
+        lock_file=Path('/etc/ssh-limit/user_locked.db')
+        if lock_file.exists() and username in {line.strip() for line in lock_file.read_text().splitlines() if line.strip() and not line.strip().startswith('#')}:
+            return False
         return password_matches(password,user['passwordHash'])
     if password_only:
         return False

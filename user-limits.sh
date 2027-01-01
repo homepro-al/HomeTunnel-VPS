@@ -192,6 +192,508 @@ quota_unlock() {
     [[ "$status" == "L" ]] && passwd -u "$u" >/dev/null 2>&1 || :
   fi
 }
+
+# --- Shared multi-protocol limits (SSH + WireGuard + OpenVPN + Xray + Hysteria + ZiVPN) ---
+PROTO_STATE_DIR="${V6_STATE_DIR:-/etc/hometunnel-v6}"
+LOCK_DB="${HT_LOCK_DB:-/etc/ssh-limit/user_locked.db}"
+LIB_DIR=/usr/local/lib/hometunnel-v6
+
+proto_locked() {
+  [[ -f "$LOCK_DB" ]] && grep -Fxq -- "$1" "$LOCK_DB" 2>/dev/null
+}
+proto_lock_add() {
+  local u="$1" tmp
+  valid_user "$u" || return 1
+  ensure_dbs
+  proto_locked "$u" && return 0
+  tmp="$(mktemp "${LOCK_DB}.XXXXXX")" || return 1
+  [[ -f "$LOCK_DB" ]] && cat "$LOCK_DB" > "$tmp"
+  printf '%s\n' "$u" >> "$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$LOCK_DB"
+  return 0
+}
+proto_lock_remove() {
+  local u="$1" tmp
+  [[ -f "$LOCK_DB" ]] || return 0
+  tmp="$(mktemp "${LOCK_DB}.XXXXXX")" || return 1
+  awk -v u="$u" 'NF && $1 != u' "$LOCK_DB" > "$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$LOCK_DB"
+  return 0
+}
+db_add_bytes() {
+  local u="$1" delta="$2" cur lim nb tmp
+  valid_user "$u" || return 0
+  [[ "$delta" =~ ^[0-9]+$ ]] && (( delta > 0 )) || return 0
+  exec 8>/etc/ssh-limit/.bytes.lock
+  flock -w 5 8 || return 0
+  cur="$(db_field "$u" 3 "$DATA_DB")"; [[ "$cur" =~ ^[0-9]+$ ]] || cur=0
+  lim="$(db_field "$u" 2 "$DATA_DB")"; [[ "$lim" =~ ^[0-9]+$ ]] || lim=5120
+  nb=$(( cur + delta ))
+  tmp="$(mktemp "${DATA_DB}.XXXXXX")" || { exec 8>&-; return 1; }
+  awk -F: -v u="$u" -v l="$lim" -v b="$nb" '$1 == u {print u ":" l ":" b; next} {print}' "$DATA_DB" > "$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$DATA_DB"
+  exec 8>&-
+  if (( nb / 1048576 >= lim )); then proto_lock_add "$u"; fi
+  return 0
+}
+proto_renders() {
+  local h cur
+  [[ -f "$LOCK_DB" ]] || return 0
+  h="$(sha256sum "$LOCK_DB" 2>/dev/null | awk '{print $1}')"
+  [[ -n "$h" ]] || h=empty
+  cur="$(cat /tmp/.ht_lock_hash 2>/dev/null || true)"
+  [[ "$cur" == "$h" ]] && return 0
+  printf '%s\n' "$h" > /tmp/.ht_lock_hash
+  [[ -f "$PROTO_STATE_DIR/hysteria2-users.json" && -x /usr/local/libexec/hometunnel-v6-hysteria2-render ]] \
+    && /usr/local/libexec/hometunnel-v6-hysteria2-render >/dev/null 2>&1 || :
+  [[ -f "$PROTO_STATE_DIR/hysteria1-users.json" && -f "$LIB_DIR/hysteria1-render.sh" ]] \
+    && bash "$LIB_DIR/hysteria1-render.sh" >/dev/null 2>&1 || :
+  [[ -f "$PROTO_STATE_DIR/zivpn-users.json" && -x /usr/local/bin/zivpn ]] \
+    && bash "$LIB_DIR/zivpn-accounts.sh" apply-locks >/dev/null 2>&1 || :
+  [[ -f "$PROTO_STATE_DIR/wireguard-users.json" ]] && command -v wg >/dev/null 2>&1 \
+    && bash "$LIB_DIR/wireguard-accounts.sh" apply-locks >/dev/null 2>&1 || :
+  [[ -f "$PROTO_STATE_DIR/xray-users.json" && -f "$PROTO_STATE_DIR/xray-settings.json" ]] && {
+    python3 "$LIB_DIR/xray-manager.py" render >/dev/null 2>&1 || :
+    systemctl is-active --quiet hometunnel-xray.service 2>/dev/null && systemctl restart hometunnel-xray.service >/dev/null 2>&1 || :
+  }
+  return 0
+}
+proto_quota_sync() {
+  local u lim used status
+  [[ -f "$DATA_DB" ]] || return 0
+  while IFS=: read -r u lim used; do
+    [[ -n "$u" && "$u" != root && "$u" != ubuntu ]] || continue
+    lim="${lim:-5120}"; used="${used:-0}"
+    if (( used / 1048576 >= lim )); then
+      proto_lock_add "$u"
+      passwd -l "$u" </dev/null >/dev/null 2>&1 || :
+    else
+      proto_lock_remove "$u"
+      status="$(passwd -S "$u" 2>/dev/null | awk '{print $2}')"
+      [[ "$status" == "L" ]] && passwd -u "$u" </dev/null >/dev/null 2>&1 || :
+    fi
+  done < "$DATA_DB"
+  proto_renders
+}
+proto_wg_pub2user() {
+  local row pub name
+  [[ -f "$PROTO_STATE_DIR/wireguard-users.json" ]] || return 0
+  while IFS= read -r row; do
+    pub="$(jq -r '.publicKey // empty' <<< "$row" 2>/dev/null)"
+    name="$(jq -r '.name // empty' <<< "$row" 2>/dev/null)"
+    [[ -n "$pub" && -n "$name" ]] && printf '%s:%s\n' "$pub" "$name"
+  done < <(jq -c '.[]' "$PROTO_STATE_DIR/wireguard-users.json" 2>/dev/null)
+}
+proto_collect_wg() {
+  local state=/tmp/.ht_wg_last pub u rx tx old old_rx old_tx delta sum=0
+  command -v wg >/dev/null 2>&1 || { echo 0; return; }
+  systemctl is-active --quiet wg-quick@wg0 2>/dev/null || { echo 0; return; }
+  [[ -f "$PROTO_STATE_DIR/wireguard-users.json" ]] || { echo 0; return; }
+  declare -A PUB2USER=()
+  while IFS=: read -r pub u; do [[ -n "$pub" ]] && PUB2USER["$pub"]="$u"; done < <(proto_wg_pub2user)
+  : > "$state.new"
+  while read -r pub rx tx; do
+    [[ "$pub" =~ ^[A-Za-z0-9+/=]+$ ]] || continue
+    printf '%s:%s:%s\n' "$pub" "$rx" "$tx" >> "$state.new"
+    u="${PUB2USER[$pub]:-}"
+    [[ -n "$u" ]] || continue
+    old="$(awk -F: -v p="$pub" '$1 == p {print $2 ":" $3; exit}' "$state" 2>/dev/null)"
+    [[ "$old" == *:* ]] || old="0:0"
+    old_rx="${old%%:*}"; old_tx="${old##*:}"
+    [[ "$old_rx" =~ ^[0-9]+$ ]] || old_rx=0
+    [[ "$old_tx" =~ ^[0-9]+$ ]] || old_tx=0
+    [[ "$rx" =~ ^[0-9]+$ ]] || rx=$old_rx
+    [[ "$tx" =~ ^[0-9]+$ ]] || tx=$old_tx
+    delta=$(( (rx - old_rx) + (tx - old_tx) ))
+    if (( delta > 0 )); then
+      db_add_bytes "$u" "$delta"
+      sum=$(( sum + delta ))
+    fi
+  done < <(wg show wg0 transfer 2>/dev/null)
+  mv -f "$state.new" "$state"
+  echo "$sum"
+}
+proto_ovpn_status_file() {
+  local f
+  for f in /var/log/openvpn/hometunnel-status.log /var/log/openvpn/server-status.log; do
+    [[ -f "$f" ]] && { printf '%s\n' "$f"; return 0; }
+  done
+  return 0
+}
+proto_collect_ovpn() {
+  local status hdr idx val cn rx tx old old_rx old_tx delta sum=0 cols line
+  status="$(proto_ovpn_status_file)"
+  [[ -n "$status" ]] || { echo 0; return; }
+  hdr="$(grep -m1 '^HEADER,CLIENT_LIST,' "$status" 2>/dev/null || true)"
+  [[ -n "$hdr" ]] || { echo 0; return; }
+  local cn_col=-1 rx_col=-1 tx_col=-1
+  idx=1
+  IFS=, read -ra cols <<< "$hdr"
+  for val in "${cols[@]:1}"; do
+    case "$val" in
+      'Common Name') cn_col=$idx ;;
+      'Bytes Received') rx_col=$idx ;;
+      'Bytes Sent') tx_col=$idx ;;
+    esac
+    (( idx++ ))
+  done
+  (( cn_col > 0 && rx_col > 0 && tx_col > 0 )) || { echo 0; return; }
+  : > /tmp/.ht_ovpn_last.new
+  while IFS= read -r line; do
+    [[ "$line" == CLIENT_LIST,* ]] || continue
+    IFS=, read -ra cols <<< "$line"
+    cn="${cols[$cn_col]:-}"; rx="${cols[$rx_col]:-0}"; tx="${cols[$tx_col]:-0}"
+    valid_user "$cn" || continue
+    [[ "$rx" =~ ^[0-9]+$ ]] || rx=0
+    [[ "$tx" =~ ^[0-9]+$ ]] || tx=0
+    printf '%s:%s:%s\n' "$cn" "$rx" "$tx" >> /tmp/.ht_ovpn_last.new
+    old="$(awk -F: -v u="$cn" '$1 == u {print $2 ":" $3; exit}' /tmp/.ht_ovpn_last 2>/dev/null)"
+    [[ "$old" == *:* ]] || old="0:0"
+    old_rx="${old%%:*}"; old_tx="${old##*:}"
+    [[ "$old_rx" =~ ^[0-9]+$ ]] || old_rx=0
+    [[ "$old_tx" =~ ^[0-9]+$ ]] || old_tx=0
+    delta=$(( (rx - old_rx) + (tx - old_tx) ))
+    if (( delta > 0 )); then
+      db_add_bytes "$cn" "$delta"
+      sum=$(( sum + delta ))
+    fi
+  done < "$status"
+  mv -f /tmp/.ht_ovpn_last.new /tmp/.ht_ovpn_last
+  echo "$sum"
+}
+proto_collect_xray() {
+  local access="$PROTO_STATE_DIR/xray-access.log" off_file=/tmp/.ht_xray_off sum=0 off=0 size out u b
+  [[ -f "$access" ]] || { echo 0; return; }
+  size="$(stat -c %s "$access" 2>/dev/null || echo 0)"
+  off="$(cat "$off_file" 2>/dev/null || true)"
+  [[ "$off" =~ ^[0-9]+$ ]] || off=0
+  (( size < off )) && off=0
+  (( size == off )) && { echo 0; return; }
+  out="$(tail -c "+$((off + 1))" "$access" 2>/dev/null | python3 -c '
+import sys, json, re, collections
+tot = collections.Counter()
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        d = json.loads(line)
+    except Exception:
+        m = re.search(r"email: ([A-Za-z0-9_-]+).*?up: (\d+).*?down: (\d+)", line)
+        if m:
+            tot[m.group(1)] += int(m.group(2)) + int(m.group(3))
+        continue
+    email = d.get("email")
+    up = d.get("up")
+    down = d.get("down")
+    if email and (up is not None or down is not None):
+        try:
+            tot[email] += int(up or 0) + int(down or 0)
+            continue
+        except Exception:
+            pass
+    text = str(d.get("msg") or line)
+    m = re.search(r"email: ([A-Za-z0-9_-]+).*?up: (\d+).*?down: (\d+)", text)
+    if m:
+        tot[m.group(1)] += int(m.group(2)) + int(m.group(3))
+for u, b in tot.items():
+    print("%s:%s" % (u, b))
+' 2>/dev/null)"
+  echo "$size" > "$off_file"
+  while IFS=: read -r u b; do
+    valid_user "$u" || continue
+    db_add_bytes "$u" "$b"
+    sum=$(( sum + b ))
+  done <<< "$out"
+  echo "$sum"
+}
+proto_active_users() {
+  local u out=() row pub name cn cols line secs
+  for u in $(user_list); do
+    (( $(online_count "$u") > 0 )) && out+=("$u")
+  done
+  if command -v wg >/dev/null 2>&1 && systemctl is-active --quiet wg-quick@wg0 2>/dev/null; then
+    declare -A PUB2USER=()
+    while IFS=: read -r pub u; do [[ -n "$pub" ]] && PUB2USER["$pub"]="$u"; done < <(proto_wg_pub2user)
+    while read -r pub secs; do
+      [[ "$secs" =~ ^[0-9]+$ ]] && (( secs < 180 )) || continue
+      u="${PUB2USER[$pub]:-}"
+      [[ -n "$u" ]] && out+=("$u")
+    done < <(wg show wg0 latest-handshakes 2>/dev/null)
+  fi
+  local status; status="$(proto_ovpn_status_file)"
+  if [[ -n "$status" ]]; then
+    while IFS=, read -r line; do
+      [[ "$line" == CLIENT_LIST,* ]] || continue
+      cn="${line#CLIENT_LIST,}"
+      cn="${cn%%,*}"
+      valid_user "$cn" && out+=("$cn")
+    done < "$status"
+  fi
+  (( ${#out[@]} )) && printf '%s\n' "${out[@]}" | awk 'NF && !seen[$0]++'
+  return 0
+}
+proto_collect_nic() {
+  local ssh_delta="${1:-0}" measured="${2:-0}" iface rx tx total last delta other active count u
+  iface="$(ip -4 route ls | grep default | grep -Po '(?<=dev )(\S+)' | head -n1)"
+  [[ -n "$iface" && -r "/sys/class/net/$iface/statistics/rx_bytes" ]] || return 0
+  rx="$(cat "/sys/class/net/$iface/statistics/rx_bytes" 2>/dev/null || echo 0)"
+  tx="$(cat "/sys/class/net/$iface/statistics/tx_bytes" 2>/dev/null || echo 0)"
+  total=$(( ${rx:-0} + ${tx:-0} ))
+  last="$(cat /tmp/.ht_nic_last 2>/dev/null || true)"
+  echo "$total" > /tmp/.ht_nic_last
+  [[ "$last" =~ ^[0-9]+$ ]] || last="$total"
+  (( total > last )) || return 0
+  delta=$(( total - last ))
+  other=$(( delta - ssh_delta - measured ))
+  (( other > 0 )) || return 0
+  # Attribute unclassified traffic (Hysteria 1/2, ZiVPN, etc.) only when a
+  # single user is active, so multiple users never get each other's usage.
+  active="$(proto_active_users)"
+  count="$(grep -c . <<< "$active" 2>/dev/null || echo 0)"
+  if (( count == 1 )); then
+    u="$(head -n1 <<< "$active")"
+    db_add_bytes "$u" "$other"
+  fi
+}
+proto_collect() {
+  local ssh_delta="${1:-0}" d1 d2 d3 measured
+  d1="$(proto_collect_wg)"; [[ "$d1" =~ ^[0-9]+$ ]] || d1=0
+  d2="$(proto_collect_ovpn)"; [[ "$d2" =~ ^[0-9]+$ ]] || d2=0
+  d3="$(proto_collect_xray)"; [[ "$d3" =~ ^[0-9]+$ ]] || d3=0
+  measured=$(( d1 + d2 + d3 ))
+  proto_collect_nic "$ssh_delta" "$measured"
+  proto_quota_sync
+}
+proto_status() {
+  local u="$1" store label
+  for pair in \
+    "wireguard-users.json:WireGuard:name" \
+    "openvpn-users.json:OpenVPN:name" \
+    "hysteria1-users.json:Hysteria1:name" \
+    "hysteria2-users.json:Hysteria2:name" \
+    "zivpn-users.json:ZiVPN:password" \
+    "xray-users.json:Xray:__nested__"; do
+    store="${pair%%:*}"; label="${pair#*:}"; label="${label%%:*}"
+    local field="${pair##*:}"
+    [[ -f "$PROTO_STATE_DIR/$store" ]] || continue
+    if [[ "$field" == __nested__ ]]; then
+      grep -Fq "\"$u\"" "$PROTO_STATE_DIR/$store" && printf '  %-12s account=yes\n' "$label" || printf '  %-12s account=no\n' "$label"
+    elif jq -e --arg u="$u" --arg f="$field" 'any(.[]; .[$f] == $u)' "$PROTO_STATE_DIR/$store" >/dev/null 2>&1; then
+      printf '  %-12s account=yes\n' "$label"
+    else
+      printf '  %-12s account=no\n' "$label"
+    fi
+  done
+  printf '  %-12s locked=%s\n' 'QuotaGate' "$(proto_locked "$u" && echo yes || echo no)"
+}
+proto_wg_pub2ip() {
+  local row pub ip
+  [[ -f "$PROTO_STATE_DIR/wireguard-users.json" ]] || return 0
+  while IFS= read -r row; do
+    pub="$(jq -r '.publicKey // empty' <<< "$row" 2>/dev/null)"
+    ip="$(jq -r '.ip // empty' <<< "$row" 2>/dev/null)"
+    [[ -n "$pub" && -n "$ip" ]] && printf '%s:%s\n' "$pub" "$ip"
+  done < <(jq -c '.[]' "$PROTO_STATE_DIR/wireguard-users.json" 2>/dev/null)
+}
+proto_device_enforce() {
+  local u="$1" max_dev="$2" state=/tmp/.ht_wg_pruned pub secs u2 ip cnt=0
+  command -v wg >/dev/null 2>&1 || return 0
+  systemctl is-active --quiet wg-quick@wg0 2>/dev/null || return 0
+  [[ -f "$PROTO_STATE_DIR/wireguard-users.json" ]] || return 0
+  declare -A PUB2USER=() PUB2IP=()
+  while IFS=: read -r pub u2; do [[ -n "$pub" ]] && PUB2USER["$pub"]="$u2"; done < <(proto_wg_pub2user)
+  while IFS=: read -r pub ip; do [[ -n "$pub" ]] && PUB2IP["$pub"]="$ip"; done < <(proto_wg_pub2ip)
+  local active=() item sorted=()
+  while read -r pub secs; do
+    [[ "$secs" =~ ^[0-9]+$ ]] && (( secs < 180 )) || continue
+    [[ "${PUB2USER[$pub]:-}" == "$u" ]] && active+=("$pub:$secs")
+  done < <(wg show wg0 latest-handshakes 2>/dev/null)
+  local old_pruned="" np=""
+  [[ -f "$state" ]] && old_pruned="$(cat "$state" 2>/dev/null)"
+  cnt=${#active[@]}
+  if (( cnt > max_dev )); then
+    while IFS= read -r item; do sorted+=("$item"); done <<< "$(printf '%s\n' "${active[@]}" | sort -t: -k2,2nr)"
+    for (( i = max_dev; i < ${#sorted[@]}; i++ )); do
+      pub="${sorted[$i]%%:*}"
+      wg set wg0 peer "$pub" remove >/dev/null 2>&1 || :
+      np+="$pub"$'\n'
+    done
+  elif [[ -n "$old_pruned" ]] && (( cnt < max_dev )); then
+    while IFS= read -r pub; do
+      [[ -n "$pub" && -n "${PUB2IP[$pub]:-}" ]] || continue
+      wg set wg0 peer "$pub" allowed-ips "${PUB2IP[$pub]}/32" >/dev/null 2>&1 || :
+    done <<< "$old_pruned"
+    np=""
+  else
+    np="$old_pruned"
+  fi
+  printf '%s\n' "$np" > "$state"
+  return 0
+}
+proto_online_total() {
+  local u="$1" n ssh_n=0 pub secs u2 cn status line count=0
+  ssh_n="$(online_count "$u")"
+  [[ "$ssh_n" =~ ^[0-9]+$ ]] || ssh_n=0
+  count=$ssh_n
+  if command -v wg >/dev/null 2>&1 && systemctl is-active --quiet wg-quick@wg0 2>/dev/null; then
+    declare -A PUB2USER=()
+    while IFS=: read -r pub u2; do [[ -n "$pub" ]] && PUB2USER["$pub"]="$u2"; done < <(proto_wg_pub2user)
+    while read -r pub secs; do
+      [[ "$secs" =~ ^[0-9]+$ ]] && (( secs < 180 )) || continue
+      [[ "${PUB2USER[$pub]:-}" == "$u" ]] && (( count++ ))
+    done < <(wg show wg0 latest-handshakes 2>/dev/null)
+  fi
+  status="$(proto_ovpn_status_file)"
+  if [[ -n "$status" ]]; then
+    while IFS=, read -r line; do
+      [[ "$line" == CLIENT_LIST,* ]] || continue
+      cn="${line#CLIENT_LIST,}"; cn="${cn%%,*}"
+      [[ "$cn" == "$u" ]] && (( count++ ))
+    done < "$status"
+  fi
+  echo "$count"
+}
+proto_sync_user() {
+  local u="$1" lim q s
+  valid_user "$u" || { echo 'invalid username' >&2; return 1; }
+  ensure_dbs
+  lim="$(db_field "$u" 2 "$LIMIT_DB")"
+  q="$(db_field "$u" 2 "$DATA_DB")"
+  s="$(db_field "$u" 2 "$SPEED_DB")"
+  [[ "$lim" =~ ^[0-9]+$ ]] || { db_put "$LIMIT_DB" "$u" "$u:1"; lim=1; }
+  [[ "$q" =~ ^[0-9]+$ ]] || { db_put "$DATA_DB" "$u" "$u:5120:0"; q=5120; }
+  [[ "$s" =~ ^[0-9]+$ ]] || db_put "$SPEED_DB" "$u" "$u:0"
+  proto_quota_sync
+  update_banner "$u"
+  proto_status "$u"
+}
+proto_enable_logs() {
+  local f changed=0 name unit=/etc/systemd/system/hometunnel-xray.service
+  mkdir -p /var/log/openvpn
+  for f in /etc/openvpn/server/hometunnel-tcp.conf /etc/openvpn/server/hometunnel-udp.conf; do
+    [[ -f "$f" ]] || continue
+    if ! grep -q '^status /var/log/openvpn/hometunnel-status.log' "$f"; then
+      printf '\nstatus /var/log/openvpn/hometunnel-status.log 10\n' >> "$f"
+      changed=1
+    fi
+  done
+  if (( changed )); then
+    for name in hometunnel-tcp hometunnel-udp; do
+      systemctl is-active --quiet "openvpn-server@$name" 2>/dev/null \
+        && systemctl try-restart "openvpn-server@$name" >/dev/null 2>&1 || :
+    done
+  fi
+  if [[ -f "$unit" ]] && ! grep -q '^ReadWritePaths=/etc/hometunnel-v6' "$unit"; then
+    sed -i '/^\[Service\]/a ReadWritePaths=/etc/hometunnel-v6' "$unit"
+    systemctl daemon-reload >/dev/null 2>&1 || :
+    systemctl is-active --quiet hometunnel-xray.service 2>/dev/null \
+      && systemctl try-restart hometunnel-xray.service >/dev/null 2>&1 || :
+  fi
+}
+
+# Create the same account name on every installed protocol, inheriting the
+# shared limits. ZiVPN is password-only, so its password IS the username.
+create_all_protocols() {
+  local u="$1" days="${2:-30}" state="$PROTO_STATE_DIR" pass out=() line domain
+  valid_user "$u" || { echo 'invalid username' >&2; return 1; }
+  [[ "$days" =~ ^[1-9][0-9]{0,3}$ ]] || days=30
+  domain="${V6_DOMAIN:-$(jq -r '.primaryDomain // empty' "$state/routes.json" 2>/dev/null || true)}"
+  [[ -n "$domain" ]] && export V6_DOMAIN="$domain"
+  ensure_dbs
+  proto_sync_user "$u" >/dev/null
+  echo "=== Creating all-protocol account: $u ==="
+  if [[ -f "$state/hysteria2-users.json" ]]; then
+    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria2-users.json" >/dev/null 2>&1; then
+      out+=('Hysteria 2 : already exists')
+    elif bash "$LIB_DIR/hysteria2-accounts.sh" create "$u" "$days" >/tmp/.ht_create_hy2 2>&1; then
+      line="$(grep -m1 '^hysteria2://' /tmp/.ht_create_hy2 || true)"
+      out+=("Hysteria 2 : ${line:-created}")
+    else
+      out+=("Hysteria 2 : FAILED - $(tail -n1 /tmp/.ht_create_hy2)")
+    fi
+  fi
+  if [[ -f "$state/hysteria1-users.json" ]]; then
+    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/hysteria1-users.json" >/dev/null 2>&1; then
+      out+=('Hysteria 1 : already exists')
+    else
+      pass="$(openssl rand -hex 12 2>/dev/null || echo "${u}x1")"
+      if bash "$LIB_DIR/hysteria1-accounts.sh" create "$u" "$days" "$pass" >/tmp/.ht_create_hy1 2>&1; then
+        out+=("Hysteria 1 : auth=$pass (UDP 20000-50000, obfs=${V6_HYSTERIA1_OBFS:-frEddxx})")
+      else
+        out+=("Hysteria 1 : FAILED - $(tail -n1 /tmp/.ht_create_hy1)")
+      fi
+      unset pass
+    fi
+  fi
+  if [[ -f "$state/wireguard-users.json" && -f /etc/wireguard/wg0.conf ]]; then
+    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/wireguard-users.json" >/dev/null 2>&1; then
+      out+=('WireGuard  : already exists')
+    elif bash "$LIB_DIR/wireguard-accounts.sh" create "$u" "$days" >/tmp/.ht_create_wg 2>&1; then
+      out+=("WireGuard  : client config /etc/wireguard/clients/$u.conf")
+    else
+      out+=("WireGuard  : FAILED - $(tail -n1 /tmp/.ht_create_wg)")
+    fi
+  fi
+  if [[ -f "$state/openvpn-users.json" ]]; then
+    if jq -e --arg n "$u" 'any(.[]; .name == $n)' "$state/openvpn-users.json" >/dev/null 2>&1; then
+      out+=('OpenVPN    : already exists')
+    else
+      pass="$(openssl rand -hex 12 2>/dev/null || echo "${u}ov")"
+      if printf '%s\n' "$pass" | bash "$LIB_DIR/openvpn-accounts.sh" create "$u" "$days" >/tmp/.ht_create_ovpn 2>&1; then
+        out+=("OpenVPN    : user=$u password=$pass (/etc/openvpn/clients/$u-udp.ovpn)")
+      else
+        out+=("OpenVPN    : FAILED - $(tail -n1 /tmp/.ht_create_ovpn)")
+      fi
+      unset pass
+    fi
+  fi
+  if [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]]; then
+    if jq -e --arg n "$u" '[.[] | .[]? | select(.name == $n)] | length > 0' "$state/xray-users.json" >/dev/null 2>&1; then
+      out+=('Xray       : already exists')
+    elif bash "$LIB_DIR/xray-accounts.sh" create combined "$u" "$days" >/tmp/.ht_create_xray 2>&1; then
+      line="$(bash "$LIB_DIR/xray-accounts.sh" links combined "$u" 2>/dev/null | grep -m1 '^vless://' || true)"
+      out+=("Xray       : ${line:-combined account created (VLESS/VMess/Trojan/SS)}")
+    else
+      out+=("Xray       : FAILED - $(tail -n1 /tmp/.ht_create_xray)")
+    fi
+  fi
+  if [[ -f "$state/zivpn-users.json" ]]; then
+    if jq -e --arg p "$u" 'any(.[]; .password == $p)' "$state/zivpn-users.json" >/dev/null 2>&1; then
+      out+=('ZiVPN/ZIUDP: already exists')
+    elif bash "$LIB_DIR/zivpn-accounts.sh" create "$u" "$days" >/tmp/.ht_create_zi 2>&1; then
+      out+=("ZiVPN/ZIUDP: password ONLY = $u (no separate username field)")
+    else
+      out+=("ZiVPN/ZIUDP: FAILED - $(tail -n1 /tmp/.ht_create_zi)")
+    fi
+  fi
+  printf '  %s\n' "${out[@]}"
+  echo "=== Shared limits: $(db_field "$u" 2 "$LIMIT_DB") device(s), $(awk -v b="$(db_field "$u" 2 "$DATA_DB")" 'BEGIN {printf "%.2f", b/1024}') GB, $(speed_text "$u") ==="
+  return 0
+}
+remove_all_protocols() {
+  local u="$1" state="$PROTO_STATE_DIR"
+  valid_user "$u" || return 1
+  for name in hysteria2 hysteria1 wireguard openvpn zivpn; do
+    [[ -f "$state/${name}-users.json" ]] || continue
+    if [[ "$name" == zivpn ]]; then
+      bash "$LIB_DIR/zivpn-accounts.sh" delete "$u" >/dev/null 2>&1 || :
+    elif [[ "$name" == wireguard ]]; then
+      bash "$LIB_DIR/wireguard-accounts.sh" delete "$u" >/dev/null 2>&1 || :
+    else
+      bash "$LIB_DIR/${name}-accounts.sh" delete "$u" >/dev/null 2>&1 || :
+    fi
+  done
+  if [[ -f "$state/xray-users.json" && -f "$state/xray-settings.json" ]]; then
+    bash "$LIB_DIR/xray-accounts.sh" delete combined "$u" >/dev/null 2>&1 || :
+  fi
+  proto_lock_remove "$u"
+  proto_quota_sync
+  return 0
+}
 update_banner() {
   local u="$1" dev_limit speed_limit user_data total_mb used_bytes exp_date calc_out
   valid_user "$u" || return 0
@@ -313,6 +815,8 @@ install_daemons() {
   purge_service_rows
   seed_defaults
   configure_banner
+  proto_enable_logs
+  proto_quota_sync
 write_daemon data-tracker 'HomeTunnel SSH Data Limit Tracker' "$(cat <<'DAEMON'
 set -uo pipefail
 LIMIT_DB=/etc/ssh-limit/user_data_limits.db
@@ -368,6 +872,7 @@ while true; do
       fi
     done < "$LIMIT_DB"
   fi
+  bash /usr/local/bin/ht-user-limits.sh proto-collect "${curr_sum:-0}" </dev/null >/dev/null 2>&1 || :
   (( ++tick % 30 == 0 )) && {
     for sf in /tmp/.ht_seen_*; do
       [[ -f "$sf" ]] || continue
@@ -393,6 +898,7 @@ while true; do
       if (( count > max_dev )); then
         for (( i=0; i<count-max_dev; i++ )); do kill -9 "${pids[$i]}" 2>/dev/null || :; done
       fi
+      bash /usr/local/bin/ht-user-limits.sh proto-devices "$user" "$max_dev" </dev/null >/dev/null 2>&1 || :
     done < "$LIMIT_DB"
   fi
   sleep 2
@@ -547,7 +1053,7 @@ manage_user_limits() {
           else echo 'Invalid quota.'; fi ;;
       3) read_int '  New speed in Mbps (0 = unlimited): ' ns 0 100000 && db_put "$SPEED_DB" "$u" "$u:$ns" \
            && sync_store_limits "$u" && update_banner "$u" && echo 'Speed limit updated.' ;;
-      4) db_put "$DATA_DB" "$u" "$u:$cur_q:0" && passwd -u "$u" >/dev/null 2>&1 || :; echo 'Used data reset to 0 MB.' ;;
+       4) db_put "$DATA_DB" "$u" "$u:$cur_q:0" && passwd -u "$u" >/dev/null 2>&1 || :; proto_quota_sync; echo 'Used data reset to 0 MB.' ;;
       5) read_int '  New expiry in days (0 = lifetime): ' nd 0 36500
          if (( nd == 0 )); then chage -E -1 "$u" 2>/dev/null && echo 'Expiry set to lifetime.'
          else chage -E "$(date -d "+${nd} days" +%Y-%m-%d)" "$u" 2>/dev/null && echo "Expiry set to +${nd} days."; fi ;;
@@ -561,7 +1067,7 @@ limits_status_menu() {
   while true; do
     clear
     echo "${CYAN}==================================================================================${PLAIN}"
-    echo "              ${YELLOW}SELECT VPN USER TO MANAGE LIMITS${PLAIN}"
+    echo "        ${YELLOW}SELECT VPN USER TO MANAGE LIMITS (ALL PROTOCOLS)${PLAIN}"
     echo "${CYAN}==================================================================================${PLAIN}"
     local users=() i u d_lim q_lim u_used u_used_mb q_gb s_lim online st
     local raw_users; raw_users="$(list_all_users)"
@@ -578,7 +1084,7 @@ limits_status_menu() {
       u_used_mb="$(awk -v v="$u_used" 'BEGIN {printf "%.1f MB", v/1048576}')"
       q_gb="$(awk -v v="$q_lim" 'BEGIN {printf "%.2f GB", v/1024}')"
       s_lim="$(speed_text "$u")"
-      online="$(online_count "$u")"
+      online="$(proto_online_total "$u")"
       printf '  [%d]   %-15s %-10s %-14s %-11s %-11s %s/%s\n' "$((i+1))" "$u" "$d_lim Dev" "$u_used_mb" "$q_gb" "$s_lim" "$online" "$d_lim"
     done
     echo '  [0] Back'
@@ -593,7 +1099,7 @@ limits_status_menu() {
 users_full_status() {
   clear
   echo "${CYAN}========================================================================================${PLAIN}"
-  echo "                    ${YELLOW}VPN USERS FULL STATUS${PLAIN}"
+  echo "          ${YELLOW}VPN USERS FULL STATUS (ALL PROTOCOLS)${PLAIN}"
   echo "${CYAN}========================================================================================${PLAIN}"
   printf '  %-13s %-12s %-13s %-11s %-11s %-11s %-14s\n' 'USERNAME' 'ONLINE/LIMIT' 'USED DATA' 'QUOTA' 'REMAINING' 'SPEED' 'EXPIRED'
   echo "${CYAN}----------------------------------------------------------------------------------------${PLAIN}"
@@ -604,7 +1110,7 @@ users_full_status() {
     speed_limit="$(speed_text "$u")"
     q_lim="$(db_field "$u" 2 "$DATA_DB")"; [[ "$q_lim" =~ ^[0-9]+$ ]] || q_lim=5120
     used="$(db_field "$u" 3 "$DATA_DB")"; [[ "$used" =~ ^[0-9]+$ ]] || used=0
-    online_count_="$(online_count "$u")"
+    online_count_="$(proto_online_total "$u")"
     used_mb="$(awk -v v="$used" 'BEGIN {printf "%.1f MB", v/1048576}')"
     rem_gb="$(awk -v l="$q_lim" -v b="$used" 'BEGIN {r=(l-b/1048576)/1024; if (r<0) r=0; printf "%.2f GB", r}')"
     quota_gb="$(awk -v v="$q_lim" 'BEGIN {printf "%.2f GB", v/1024}')"
@@ -644,6 +1150,7 @@ user_manager_menu() {
         db_put "$DATA_DB" "$u" "$u:$q_mb:0"
         db_put "$SPEED_DB" "$u" "$u:$sl"
         passwd -u "$u" >/dev/null 2>&1 || :
+        proto_quota_sync
         echo -e "${GREEN}User '$u' created with ${qg} GB quota.${PLAIN}"; pause_ ;;
       2)
         pick_user || continue
@@ -656,6 +1163,7 @@ user_manager_menu() {
           db_del "$LIMIT_DB" "$u"
           db_del "$DATA_DB" "$u"
           db_del "$SPEED_DB" "$u"
+          proto_quota_sync
           echo -e "${GREEN}User '$u' removed.${PLAIN}"
         fi
         pause_ ;;
@@ -696,12 +1204,15 @@ set_user_limits() {
   (( cur_used / 1048576 < mb )) && passwd -u "$u" >/dev/null 2>&1 || :
   sync_store_limits "$u"
   update_banner "$u"
+  proto_quota_sync
 }
 remove_user_records() {
   local u="$1"
   db_del "$LIMIT_DB" "$u"
   db_del "$DATA_DB" "$u"
   db_del "$SPEED_DB" "$u"
+  proto_lock_remove "$u"
+  proto_quota_sync
 }
 purge_service_rows() {
   local db u
@@ -725,6 +1236,14 @@ case "${1:-limits}" in
   clean-service-rows) purge_service_rows ;;
   online) online_count "${2:-}" ;;
   session-pids) session_pids "${2:-}" ;;
+  sync) proto_sync_user "${2:-}" ;;
+  create-all) create_all_protocols "${2:-}" "${3:-30}" ;;
+  remove-all) remove_all_protocols "${2:-}" ;;
+  proto-collect) proto_collect "${2:-0}" ;;
+  proto-status) proto_status "${2:-}" ;;
+  proto-locks) { [[ -f "$LOCK_DB" ]] && cat "$LOCK_DB"; } || : ;;
+  proto-devices) proto_device_enforce "${2:-}" "${3:-1}" ;;
+  proto-online) proto_online_total "${2:-}" ;;
   set-banner) update_banner "${2:-}" ;;
   banner) cat /etc/issue.net 2>/dev/null || echo 'No banner file found.' ;;
   diag)
@@ -744,7 +1263,13 @@ case "${1:-limits}" in
     echo 'SESSIONS:'
     while IFS=: read -r u _; do
       [[ -n "$u" ]] || continue
-      printf '  %-16s online=%s pids=%s\n' "$u" "$(online_count "$u")" "$(session_pids "$u" | paste -sd, -)"
+      printf '  %-16s ssh=%s total=%s pids=%s\n' "$u" "$(online_count "$u")" "$(proto_online_total "$u")" "$(session_pids "$u" | paste -sd, -)"
+    done < "$DATA_DB"
+    echo 'PROTOCOLS:'
+    while IFS=: read -r u _; do
+      [[ -n "$u" ]] || continue
+      printf '  USER %s\n' "$u"
+      proto_status "$u"
     done < "$DATA_DB"
     echo 'SSH-LIKE PROCESSES:'
     for path in /proc/[0-9]*; do

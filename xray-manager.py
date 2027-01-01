@@ -62,12 +62,21 @@ def active(user, today=None):
     return user['expiresAt'] >= (today or dt.datetime.now(dt.timezone.utc).date().isoformat())
 
 
+def locked_users():
+    path = Path('/etc/ssh-limit/user_locked.db')
+    if not path.exists():
+        return set()
+    return {line.strip() for line in path.read_text().splitlines()
+            if line.strip() and not line.strip().startswith('#')}
+
+
 def configuration(settings, accounts):
+    locked = locked_users()
     inbounds = []
     for protocol, network, path, port in TRANSPORTS:
         users = [dict(email=u['name'], **({'password': u['password']} if protocol == 'trojan'
                  else {'id': u['uuid'], **({'alterId': 0} if protocol == 'vmess' else {})}))
-                 for u in accounts[protocol] if active(u)]
+                 for u in accounts[protocol] if active(u) and u['name'] not in locked]
         stream = {'network': network, 'security': 'none',
                   {'ws': 'wsSettings', 'httpupgrade': 'httpupgradeSettings', 'xhttp': 'xhttpSettings', 'grpc': 'grpcSettings'}[network]:
                   ({'serviceName': path.lstrip('/'), 'multiMode': False} if network == 'grpc'
@@ -77,12 +86,12 @@ def configuration(settings, accounts):
                          'streamSettings': stream})
     r = settings['reality']
     inbounds.append({'tag': 'vless-reality', 'listen': '127.0.0.1', 'port': 13107, 'protocol': 'vless',
-                     'settings': {'decryption': 'none', 'clients': [dict(id=u['uuid'], email=u['name'], flow='xtls-rprx-vision')
-                                  for u in accounts['vless'] if active(u)]},
+        'settings': {'decryption': 'none', 'clients': [dict(id=u['uuid'], email=u['name'], flow='xtls-rprx-vision')
+                   for u in accounts['vless'] if active(u) and u['name'] not in locked]},
                      'streamSettings': {'network': 'tcp', 'security': 'reality', 'realitySettings': {
                          'show': False, 'target': r['target'], 'xver': 0,
                          'serverNames': [r['serverName']], 'privateKey': r['privateKey'], 'shortIds': [r['shortId']]}}})
-    ss_users = [u for u in accounts.get('shadowsocks', []) if active(u)]
+    ss_users = [u for u in accounts.get('shadowsocks', []) if active(u) and u['name'] not in locked]
     if ss_users:
         ss = settings['shadowsocks']
         # An empty SS2022 user list falls back to single-user server-key auth.
@@ -100,7 +109,7 @@ def configuration(settings, accounts):
     # Avoid changing the port of a deployed Shadowsocks profile.
     stats_port = 13112 if settings.get('shadowsocks', {}).get('port') == 13111 else 13111
     return {
-        'log': {'loglevel': 'warning'},
+        'log': {'loglevel': 'warning', 'access': '/etc/hometunnel-v6/xray-access.log'},
         'inbounds': inbounds,
         'outbounds': [
             {'protocol': 'freedom', 'tag': 'direct',
@@ -534,6 +543,8 @@ def main():
         else:
             change(state, args.binary, args.protocol, args.action, args.name, args.days)
             print('Xray account update applied. Existing Xray sessions were disconnected.')
+        if args.action in ('create', 'renew') and args.name:
+            subprocess.run(['bash', '/usr/local/lib/hometunnel-v6/user-limits.sh', 'sync', args.name], check=False)
 
 
 if __name__ == '__main__':

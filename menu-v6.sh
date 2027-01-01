@@ -182,7 +182,7 @@ wireguard_menu() {
     item 1 'Create WireGuard account'; item 2 'Renew WireGuard account'; item 3 'Delete WireGuard account'; item 4 'List WireGuard accounts'; item 5 'Show WireGuard link'; item 6 'Show WireGuard client configuration'; item 7 'Delete accounts vencidas'; back_item
     read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) ask_account; bash "$script_dir/wireguard-accounts.sh" create "$account" "$validity"; pause ;;
+      1) ask_account; bash "$script_dir/wireguard-accounts.sh" create "$account" "$validity" && bash "$script_dir/user-limits.sh" sync "$account" || :; pause ;;
       2) if pick_account_store "$state_dir/wireguard-users.json" name WireGuard; then read -r -p 'Validity (days): ' validity; bash "$script_dir/wireguard-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/wireguard-users.json" name WireGuard; then bash "$script_dir/wireguard-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/wireguard-accounts.sh" list; pause ;;
@@ -229,7 +229,7 @@ openvpn_menu() {
     item 1 'Create OpenVPN account'; item 2 'Renew OpenVPN account'; item 3 'Reset OpenVPN password'; item 4 'Delete OpenVPN account'; item 5 'List OpenVPN accounts'; item 6 'Show generator details'; item 7 'Show generic .ovpn profile'; item 8 'Delete expired OpenVPN accounts'; item 9 'Create/update FastDNS profile with certificate'; item 10 'Show UDPx details for Gen'; item 11 'Manage OpenVPN certificate accounts'; item 12 'Create special UDPX .ovpn profile'; back_item
     read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) ask_account; V6_DOMAIN="$(primary_domain)" bash "$script_dir/openvpn-accounts.sh" create "$account" "$validity"; pause ;;
+      1) ask_account; V6_DOMAIN="$(primary_domain)" bash "$script_dir/openvpn-accounts.sh" create "$account" "$validity" && bash "$script_dir/user-limits.sh" sync "$account" || :; pause ;;
       2) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then read -r -p 'Validity in days: ' validity; bash "$script_dir/openvpn-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then bash "$script_dir/openvpn-accounts.sh" reset-password "$account"; pause; fi ;;
       4) if pick_account_store "$state_dir/openvpn-users.json" name OpenVPN; then bash "$script_dir/openvpn-accounts.sh" delete "$account"; pause; fi ;;
@@ -257,7 +257,7 @@ hysteria1_menu() {
     back_item
     read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) ask_account; load_service_options; read -r -p 'Password (Enter to generate one): ' password; V6_DOMAIN="$(primary_domain)" bash "$script_dir/hysteria1-accounts.sh" create "$account" "$validity" "${password:-$(openssl rand -hex 12)}"; unset password; pause ;;
+      1) ask_account; load_service_options; read -r -p 'Password (Enter to generate one): ' password; V6_DOMAIN="$(primary_domain)" bash "$script_dir/hysteria1-accounts.sh" create "$account" "$validity" "${password:-$(openssl rand -hex 12)}" && bash "$script_dir/user-limits.sh" sync "$account" || :; unset password; pause ;;
       2) if pick_account_store "$state_dir/hysteria1-users.json" name 'Hysteria 1'; then read -r -p 'Validity (days): ' validity; bash "$script_dir/hysteria1-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/hysteria1-users.json" name 'Hysteria 1'; then bash "$script_dir/hysteria1-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/hysteria1-accounts.sh" list; pause ;;
@@ -274,7 +274,7 @@ hysteria2_menu() {
     item 1 'Create Hysteria 2 account'; item 2 'Renew Hysteria 2 account'; item 3 'Delete Hysteria 2 account'; item 4 'List Hysteria 2 accounts'; item 5 'Show Hysteria 2 link'; back_item
     read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) ask_account; load_service_options; V6_DOMAIN="$(primary_domain)" bash "$script_dir/hysteria2-accounts.sh" create "$account" "$validity"; pause ;;
+      1) ask_account; load_service_options; V6_DOMAIN="$(primary_domain)" bash "$script_dir/hysteria2-accounts.sh" create "$account" "$validity" && bash "$script_dir/user-limits.sh" sync "$account" || :; pause ;;
       2) if pick_account_store "$state_dir/hysteria2-users.json" name 'Hysteria 2'; then read -r -p 'Validity (days): ' validity; bash "$script_dir/hysteria2-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/hysteria2-users.json" name 'Hysteria 2'; then bash "$script_dir/hysteria2-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/hysteria2-accounts.sh" list; pause ;;
@@ -303,7 +303,7 @@ zivpn_menu() {
     back_item
     read_menu_option x '  ► Option: ' || return
     case "$x" in
-      1) read -r -p 'Password / username: ' account; read -r -p 'Validity (days): ' validity; V6_DOMAIN="$(primary_domain)" bash "$script_dir/zivpn-accounts.sh" create "$account" "$validity"; pause ;;
+      1) read -r -p 'Password / username: ' account; read -r -p 'Validity (days): ' validity; V6_DOMAIN="$(primary_domain)" bash "$script_dir/zivpn-accounts.sh" create "$account" "$validity" && bash "$script_dir/user-limits.sh" sync "$account" || :; pause ;;
       2) if pick_account_store "$state_dir/zivpn-users.json" password ZiVPN; then read -r -p 'Validity (days): ' validity; V6_DOMAIN="$(primary_domain)" bash "$script_dir/zivpn-accounts.sh" renew "$account" "$validity"; pause; fi ;;
       3) if pick_account_store "$state_dir/zivpn-users.json" password ZiVPN; then bash "$script_dir/zivpn-accounts.sh" delete "$account"; pause; fi ;;
       4) bash "$script_dir/zivpn-accounts.sh" list; pause ;;

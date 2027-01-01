@@ -141,6 +141,27 @@ case "$action" in
   config) name="${2:-}"; [[ -f "$client_dir/$name.conf" ]] || die 'account/config not found'; cat "$client_dir/$name.conf" ;;
   link) name="${2:-}"; [[ -f "$client_dir/$name.conf" ]] || die 'account/config not found'; wireguard_link "$name" ;;
   migrate-dns) migrate_dns ;;
+  apply-locks)
+    if systemctl is-active --quiet wg-quick@wg0; then
+      lockfile=/etc/ssh-limit/user_locked.db
+      statefile=/tmp/.ht_wg_locked
+      locked_now=""
+      [[ -f "$lockfile" ]] && locked_now="$(awk 'NF && $1 !~ /^#/ {print $1}' "$lockfile")"
+      locked_prev=""
+      [[ -f "$statefile" ]] && locked_prev="$(cat "$statefile" 2>/dev/null)"
+      for pub in $(awk '/^\[Peer\]/{getline; if($0 ~ /^PublicKey/) {sub(/^PublicKey = /,""); print}}' "$config"); do
+        name="$(grep -B2 -F "PublicKey = $pub" "$config" | awk -F'[: ]' '/# v6-peer:/ {print $3; exit}')"
+        [[ -n "$name" ]] || continue
+        ip="$(jq -r --arg n "$name" '.[] | select(.name == $n) | .ip // empty' "$store")"
+        if grep -Fxq -- "$name" <<< "$locked_now"; then
+          wg set wg0 peer "$pub" remove >/dev/null 2>&1 || true
+        elif grep -Fxq -- "$name" <<< "$locked_prev" && [[ -n "$ip" ]]; then
+          wg set wg0 peer "$pub" allowed-ips "$ip/32" >/dev/null 2>&1 || true
+        fi
+      done
+      printf '%s\n' "$locked_now" > "$statefile"
+    fi
+    ;;
   cleanup)
     today="$(date -u +%F)"; jq -r --arg d "$today" '.[] | select(.expiresAt < $d) | .name' "$store" | while read -r name; do [[ -n "$name" ]] && delete_peer_account "$name"; done ;;
   *) die 'usage: wireguard-accounts.sh {create NAME DAYS|renew NAME DAYS|delete NAME|list|config NAME|link NAME|migrate-dns|cleanup}' ;;

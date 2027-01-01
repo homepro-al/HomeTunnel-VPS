@@ -102,6 +102,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+ReadWritePaths=$state_dir
 CapabilityBoundingSet=
 [Install]
 WantedBy=multi-user.target
