@@ -352,6 +352,17 @@ proto_ovpn_status_file() {
   done
   return 0
 }
+proto_ensure_app_profile() {
+  local u="$1" fd="/etc/openvpn/clients/$1-fastdns.ovpn" app="/etc/openvpn/clients/$1-app.ovpn"
+  [[ -f "$fd" ]] || return 1
+  grep -q '^<cert>$' "$fd" && grep -q '^<key>$' "$fd" || return 1
+  sed -e 's/^proto udp$/proto tcp-client/' \
+      -e '/^remote-cert-tls server$/a auth-user-pass' \
+      -e '/^data-ciphers/a auth SHA256' \
+      "$fd" > "$app.new" || return 1
+  chmod 600 "$app.new"
+  mv -f "$app.new" "$app"
+}
 proto_collect_ovpn() {
   local status hdr idx val cn rx tx old old_rx old_tx delta sum=0 cols line
   status="$(proto_ovpn_status_file)"
@@ -694,11 +705,14 @@ proto_show_all() {
     echo "  Username    : $u"
     echo "  Password    : ${pass:-<use OpenVPN menu to reset password>}"
     echo "  Profiles    : /etc/openvpn/clients/$u-{udp,tcp,tunnelguard}.ovpn"
-    echo "  Note        : The profile printed below is TCP 1194 (use udp profile only for Direct UDP mode)."
+    echo "  Note        : Use the app profile below (embedded client cert + password, Direct TCP 1194). Use udp only for Direct UDP mode."
     [[ -f "/etc/openvpn/clients/$u-fastdns.ovpn" ]] && echo "  FastDNS     : /etc/openvpn/clients/$u-fastdns.ovpn (certificate-only)"
-    echo "  Certificate : CA and tls-crypt PEM certs are embedded inside every .ovpn profile; import the file directly."
-    local ovpn_profile="/etc/openvpn/clients/$u-tcp.ovpn"
-    [[ -f "$ovpn_profile" ]] || ovpn_profile="/etc/openvpn/clients/$u-udp.ovpn"
+    echo "  Certificate : CA, client cert/key and tls-crypt PEM certs are embedded inside the app profile; import the file directly."
+    local ovpn_profile="/etc/openvpn/clients/$u-app.ovpn"
+    proto_ensure_app_profile "$u" || {
+      ovpn_profile="/etc/openvpn/clients/$u-tcp.ovpn"
+      [[ -f "$ovpn_profile" ]] || ovpn_profile="/etc/openvpn/clients/$u-udp.ovpn"
+    }
     if [[ -f "$ovpn_profile" ]]; then
       echo '  ---- BEGIN '"$ovpn_profile"' ----'
       cat "$ovpn_profile"
@@ -1485,7 +1499,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v46 (renew + edit-limits used-data reset)' ;;
+  version) echo 'HomeTunnel user-limits v49 (app-compatible OVPN cert profile)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1570,5 +1584,6 @@ case "${1:-limits}" in
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -n1 || echo NO)"
     printf '  %-32s %s\n' 'ssh-backend (2222)' \
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/hometunnel-v6/sshd-backend.conf 2>/dev/null | tail -n1 || echo NO)" ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|reset-data USER|banner|diag}" >&2; exit 1 ;;
+  app-profile) proto_ensure_app_profile "${2:-}" && echo "/etc/openvpn/clients/$2-app.ovpn" || { echo 'No registered client certificate for this user (FastDNS not installed?).' >&2; exit 1; } ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|reset-data USER|app-profile USER|banner|diag}" >&2; exit 1 ;;
 esac
