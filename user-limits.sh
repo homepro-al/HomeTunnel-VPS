@@ -1551,7 +1551,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v55 (per-user SSH banner on all ports)' ;;
+  version) echo 'HomeTunnel user-limits v55.2 (per-user SSH banner + OVPN any-payload)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;

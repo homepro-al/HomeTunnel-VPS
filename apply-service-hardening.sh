@@ -4,7 +4,7 @@
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'run as root' >&2; exit 1; }
 
-units='hysteria1-server.service hysteria2-server.service zivpn.service hometunnel-badvpn.service hometunnel-udp-custom.service hometunnel-socksip.service hometunnel-openvpn-udp.service hometunnel-openvpn-tcp.service hometunnel-openvpn-gateway.service hometunnel-openvpn-bshield.service hometunnel-openvpn-stunnel.service'
+units='hometunnel-any-payload-dispatcher.service hysteria1-server.service hysteria2-server.service zivpn.service hometunnel-badvpn.service hometunnel-udp-custom.service hometunnel-socksip.service hometunnel-openvpn-udp.service hometunnel-openvpn-tcp.service hometunnel-openvpn-gateway.service hometunnel-openvpn-bshield.service hometunnel-openvpn-stunnel.service'
 changed=0
 for unit in $units; do
   systemctl cat "$unit" >/dev/null 2>&1 || continue

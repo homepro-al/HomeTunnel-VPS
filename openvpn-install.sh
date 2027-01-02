@@ -51,8 +51,6 @@ cert /etc/openvpn/easy-rsa/pki/issued/server.crt
 key /etc/openvpn/easy-rsa/pki/private/server.key
 dh none
 ecdh-curve prime256v1
-tls-auth /etc/openvpn/tls-crypt.key 0
-auth SHA1
 data-ciphers AES-256-GCM:AES-128-GCM
 script-security 2
 auth-user-pass-verify /usr/local/libexec/hometunnel-v6-openvpn-auth via-file
@@ -85,7 +83,6 @@ persist-key
 persist-tun
 remote-cert-tls server
 auth-user-pass
-auth SHA1
 data-ciphers AES-256-GCM:AES-128-GCM
 <ca>
 $(cat /etc/openvpn/easy-rsa/pki/ca.crt)
@@ -107,10 +104,48 @@ const bridge=(c,first)=>{const u=net.connect(11940,'127.0.0.1');let t=setTimeout
 net.createServer(c=>{c.setNoDelay(true);c.on('error',()=>{});let b=Buffer.alloc(0),done=false,t=setTimeout(()=>close(c),15000),blocks=0;const decide=first=>{if(done)return;done=true;clearTimeout(t);c.removeListener('data',read);bridge(c,first)};const read=d=>{if(done)return;b=Buffer.concat([b,d]);if(b.length>65536)return close(c);while(!done){if(!methods.test(b.toString('latin1',0,Math.min(b.length,16))))return decide(b);const n=end(b);if(n<0)return;if(++blocks>16)return close(c);b=b.subarray(n);if(!b.length)return}};c.on('data',read)}).on('error',()=>{}).listen(1194,'0.0.0.0');
 EOF
 cat > /usr/local/lib/hometunnel-v6/openvpn-bshield.js <<'EOF'
-const http=require('http'),net=require('net');
+const net=require('net'),crypto=require('crypto');
+const GUID='258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const HTTP=/^(GET|POST|PUT|HEAD|CONNECT|OPTIONS|PATCH|DELETE|TRACE|PROPFIND|MKCOL) /;
 const close=s=>{if(s&&!s.destroyed)s.destroy()};
-const token=(v,t)=>String(v||'').split(',').some(x=>x.trim().toLowerCase()===t);
-http.createServer({maxHeaderSize:65536}).on('upgrade',(r,s,h)=>{s.on('error',()=>{});if(r.method!=='GET'||r.url!=='/openvpn'||!token(r.headers.connection,'upgrade')||!token(r.headers.upgrade,'websocket')){s.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');return}const u=net.connect(11940,'127.0.0.1');let t=setTimeout(()=>close(u),15000);u.once('connect',()=>{clearTimeout(t);s.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');if(h.length)u.write(h);s.pipe(u);u.pipe(s)});s.on('close',()=>close(u));u.on('error',()=>close(s));u.on('close',()=>close(s))}).on('clientError',(_,s)=>close(s)).listen(10081,'127.0.0.1');
+const end=b=>{let n=b.indexOf('\r\n\r\n');return n>=0?n+4:((n=b.indexOf('\n\n'))>=0?n+2:-1)};
+net.createServer(c=>{
+  c.setNoDelay(true);c.on('error',()=>{});
+  let buf=Buffer.alloc(0),up=null,started=false;
+  const t0=setTimeout(()=>close(c),20000);
+  const attach=first=>{
+    if(started||c.destroyed)return;started=true;clearTimeout(t0);c.removeAllListeners('data');
+    up=net.connect(11940,'127.0.0.1');
+    const t=setTimeout(()=>close(up),15000);
+    up.once('connect',()=>{clearTimeout(t);if(first.length)up.write(first);c.pipe(up);up.pipe(c)});
+    c.on('error',()=>close(up));c.on('close',()=>close(up));
+    up.on('error',()=>close(c));up.on('close',()=>close(c));
+  };
+  const read=d=>{
+    if(started)return;
+    buf=Buffer.concat([buf,d]);
+    if(buf.length>65536)return close(c);
+    if(!HTTP.test(buf.toString('latin1',0,Math.min(buf.length,16))))return attach(buf);
+    const n=end(buf);
+    if(n<0)return;
+    clearTimeout(t0);c.removeListener('data',read);
+    const head=buf.toString('latin1',0,n),rest=buf.subarray(n);
+    const km=head.match(/sec-websocket-key:\s*([^\r\n]+)/i);
+    const accept=km?'Sec-WebSocket-Accept: '+crypto.createHash('sha1').update(km[1].trim()+GUID).digest('base64')+'\r\n':'';
+    // Send 101 alone FIRST; wait for the client's first OpenVPN frame before
+    // dialing 11940 so the server HARD_RESET can never coalesce with 101.
+    c.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n'+accept+'\r\n');
+    const collect=d2=>{
+      buf=Buffer.concat([buf,d2]);
+      if(buf.length>65536)return close(c);
+      if(buf.length>n)attach(buf.subarray(n));
+    };
+    c.on('data',collect);
+    setTimeout(()=>{if(!started)attach(buf.subarray(n))},3000);
+    if(rest.length)attach(rest);
+  };
+  c.on('data',read);
+}).on('error',()=>{}).listen(10081,'127.0.0.1');
 EOF
 cat > /etc/openvpn/hometunnel-stunnel.conf <<EOF
 foreground = yes

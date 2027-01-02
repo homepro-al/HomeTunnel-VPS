@@ -25,7 +25,7 @@ config_check() {
 }
 
 for unit in \
-  hometunnel-v6-dropbear hometunnel-v6-sshws \
+  hometunnel-any-payload-dispatcher hometunnel-v6-dropbear hometunnel-v6-sshws \
   hometunnel-v6-payloadgate hometunnel-v6-tlsmux \
   hometunnel-v6-udp-routing \
   hometunnel-v6-wireguard-nat hometunnel-openvpn-nat \
@@ -35,7 +35,7 @@ for unit in \
   hometunnel-udp-custom nginx haproxy; do
   service_check "$unit"
 done
-for port in 80 443 8080 8880 2082 2086 1194 11940 8433 10081; do listener_check tcp "$port"; done
+for port in 80 443 8080 8880 2082 2086 1194 11940 8433 10081 3102 3104; do listener_check tcp "$port"; done
 for port in 53 443 1194 4000 5667 36712 36717; do listener_check udp "$port"; done
 config_check grep -Eq '^[a-fA-F0-9]{64}$' /etc/slowdns/server.pub
 if [[ -s ${V6_STATE_DIR:-/etc/hometunnel-v6}/dns-dispatch-state.json ]]; then

@@ -283,6 +283,13 @@ if [[ ! -s "$state_dir/ssh-capacity.env" ]]; then
   bash "$script_dir/apply-ssh-capacity-fix.sh"
 fi
 systemctl enable --now hometunnel-v6-ssh-backend.service
+# Header-agnostic OpenVPN any-payload dispatcher (3102) + tolerant /openvpn
+# bridge (10081) so Proxy+Payload works without editing the phone payload.
+if [[ -f "$script_dir/fix-ovpn-all-payloads.sh" ]]; then
+  note 'Configuring OpenVPN any-payload dispatcher'
+  bash "$script_dir/fix-ovpn-all-payloads.sh" \
+    || note 'OpenVPN any-payload dispatcher skipped; /openvpn payload still works'
+fi
 
 note 'Enabling shared BHTTP v1/v2 ports and selected optional transports'
 bash "$script_dir/offer-bhttp2.sh"
@@ -333,7 +340,7 @@ required_units='ssh cron hometunnel-health.timer hometunnel-account-cleanup.time
 [[ $cert_file != /etc/letsencrypt/live/* ]] || required_units+=' certbot.timer'
 required_units+=' hometunnel-bhttp hometunnel-bhttp2 hometunnel-bhttp-mux'
 required_units+=" $(fresh_transport_units)"
-required_units+=' hometunnel-fastdns hometunnel-udpx hometunnel-openvpn-certificates.timer'
+required_units+=' hometunnel-fastdns hometunnel-udpx hometunnel-openvpn-certificates.timer hometunnel-any-payload-dispatcher'
 if [[ ${V6_INSTALL_HCR:-1} == 1 ]]; then required_units+=' hometunnel-hcr'; fi
 if [[ ${V6_INSTALL_HCR_TLS:-1} == 1 ]]; then required_units+=' hometunnel-hcr-tls'; fi
 failed_units=()
