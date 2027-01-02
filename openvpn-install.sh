@@ -51,7 +51,7 @@ cert /etc/openvpn/easy-rsa/pki/issued/server.crt
 key /etc/openvpn/easy-rsa/pki/private/server.key
 dh none
 ecdh-curve prime256v1
-tls-crypt /etc/openvpn/tls-crypt.key
+tls-auth /etc/openvpn/tls-crypt.key 0
 data-ciphers AES-256-GCM:AES-128-GCM
 script-security 2
 auth-user-pass-verify /usr/local/libexec/hometunnel-v6-openvpn-auth via-file
@@ -89,9 +89,10 @@ data-ciphers AES-256-GCM:AES-128-GCM
 <ca>
 $(cat /etc/openvpn/easy-rsa/pki/ca.crt)
 </ca>
-<tls-crypt>
-$(cat /etc/openvpn/tls-crypt.key)
-</tls-crypt>
+<tls-auth>
+$(grep -v '^#' /etc/openvpn/tls-crypt.key)
+</tls-auth>
+key-direction 1
 EOF
 chmod 600 /etc/openvpn/client-template.ovpn
 

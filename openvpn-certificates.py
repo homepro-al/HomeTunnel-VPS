@@ -236,9 +236,16 @@ def export(identity):
     host=json.loads((STATE/'routes.json').read_text())['primaryDomain']
     if not re.fullmatch('[A-Za-z0-9.-]{1,253}',host):raise ValueError('Invalid endpoint')
     profile='client\ndev tun\nproto udp\nremote '+host+' 1194\nnobind\npersist-key\npersist-tun\nremote-cert-tls server\nverify-x509-name '+server_name+' name\ndata-ciphers AES-256-GCM:AES-128-GCM\n'
-    for tag,path in [('ca',PKI/'ca.crt'),('cert',CLIENTS/(identity+'.crt')),('key',CLIENTS/(identity+'.key')),('tls-crypt',Path('/etc/openvpn/tls-crypt.key'))]:
+    for tag,path in [('ca',PKI/'ca.crt'),('cert',CLIENTS/(identity+'.crt')),('key',CLIENTS/(identity+'.key'))]:
         profile+='<'+tag+'>\n'+path.read_text().strip()+'\n</'+tag+'>\n'
+    profile+='<tls-auth>\n'+tls_auth_key()+'\n</tls-auth>\nkey-direction 1\n'
     print(json.dumps(dict(type='eng-openvpn-certificate-bundle',version=1,profile=profile,label=record['label'],expiresAt=record['notAfter']),indent=2))
+
+
+def tls_auth_key():
+    key=Path('/etc/openvpn/tls-crypt.key')
+    if not key.is_file() or key.is_symlink():raise ValueError('Missing or unsafe tls-auth key')
+    return '\n'.join(l for l in key.read_text().splitlines() if not l.lstrip().startswith('#')).strip()
 
 
 def public_ipv4():
@@ -281,9 +288,10 @@ def fastdns_profile(identity):
              'data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305\n'
              'auth SHA512\n'
              'route '+route+' 255.255.255.255 net_gateway\nverb 3\n')
-    for tag,path in [('ca',PKI/'ca.crt'),('cert',cert_path),('key',key_path),('tls-crypt',Path('/etc/openvpn/tls-crypt.key'))]:
+    for tag,path in [('ca',PKI/'ca.crt'),('cert',cert_path),('key',key_path)]:
         if not path.is_file() or path.is_symlink():raise ValueError('Missing or unsafe profile material: '+str(path))
         profile+='<'+tag+'>\n'+path.read_text().strip()+'\n</'+tag+'>\n'
+    profile+='<tls-auth>\n'+tls_auth_key()+'\n</tls-auth>\nkey-direction 1\n'
     return profile
 
 

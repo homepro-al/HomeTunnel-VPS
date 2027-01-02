@@ -352,8 +352,12 @@ proto_ovpn_status_file() {
   done
   return 0
 }
+proto_tls_auth_key_text() {
+  [[ -f /etc/openvpn/tls-crypt.key ]] || return 1
+  grep -v '^#' /etc/openvpn/tls-crypt.key | sed '/^[[:space:]]*$/d'
+}
 proto_tls_crypt_hash() {
-  [[ -f /etc/openvpn/tls-crypt.key ]] && sha256sum /etc/openvpn/tls-crypt.key | awk '{print $1}'
+  proto_tls_auth_key_text | sha256sum | awk '{print $1}'
 }
 proto_ensure_app_profile() {
   local u="$1" fd="/etc/openvpn/clients/$1-fastdns.ovpn" app="/etc/openvpn/clients/$1-app.ovpn"
@@ -361,7 +365,7 @@ proto_ensure_app_profile() {
   local domain="${V6_DOMAIN:-$(jq -r '.primaryDomain // empty' "$state/routes.json" 2>/dev/null || true)}"
   [[ -n "$domain" ]] || domain="$(awk '/^remote /{print $2;exit}' /etc/openvpn/client-template.ovpn 2>/dev/null || true)"
   [[ -f "$fd" ]] || return 1
-  grep -q '^<cert>$' "$fd" && grep -q '^<key>$' "$fd" && grep -q '^<tls-crypt>$' "$fd" || return 1
+  grep -q '^<cert>$' "$fd" && grep -q '^<key>$' "$fd" || return 1
   local sed_args=(-e 's/^proto udp$/proto tcp-client/'
                   -e "s|^remote .*|remote ${domain:-zivpn.homevpnpro.shop} 1194|"
                   -e '/^remote-cert-tls server$/a auth-user-pass')
@@ -371,15 +375,57 @@ proto_ensure_app_profile() {
     sed_args+=(-e '/^data-ciphers/a auth SHA256')
   fi
   sed "${sed_args[@]}" "$fd" > "$app.new" || { rm -f "$app.new"; return 1; }
+  python3 - "$app.new" <<'PY' || { rm -f "$app.new"; return 1; }
+import re, sys
+path = sys.argv[1]
+profile = open(path).read()
+key = '\n'.join(l for l in open('/etc/openvpn/tls-crypt.key').read().splitlines()
+                if l.strip() and not l.lstrip().startswith('#'))
+block = '<tls-auth>\n' + key + '\n</tls-auth>\nkey-direction 1'
+profile = re.sub(r'(?s)<tls-crypt>.*?</tls-crypt>', block, profile)
+profile = re.sub(r'(?s)<tls-auth>.*?</tls-auth>\s*(?:key-direction [01]\s*)?', '', profile)
+profile = profile.rstrip() + '\n' + block + '\n'
+open(path, 'w').write(profile)
+PY
   local keyhash profilehash
   keyhash="$(proto_tls_crypt_hash)"
-  profilehash="$(awk '/^<tls-crypt>/{f=1;next}/^<\/tls-crypt>/{f=0}f' "$app.new" | sha256sum | awk '{print $1}')"
+  profilehash="$(awk '/^<tls-auth>/{f=1;next}/^<\/tls-auth>/{f=0}f' "$app.new" | sed '/^[[:space:]]*$/d' | sha256sum | awk '{print $1}')"
   if [[ -z "$keyhash" || "$keyhash" != "$profilehash" ]]; then
     rm -f "$app.new"
     return 1
   fi
   chmod 600 "$app.new"
   mv -f "$app.new" "$app"
+}
+proto_migrate_tls_auth() {
+  local keyhash conf f
+  keyhash="$(proto_tls_crypt_hash)" || { echo 'Missing /etc/openvpn/tls-crypt.key' >&2; return 1; }
+  for conf in /etc/openvpn/server/hometunnel-tcp.conf /etc/openvpn/server/hometunnel-udp.conf; do
+    [[ -f "$conf" ]] || continue
+    sed -i -e 's|^tls-crypt /etc/openvpn/tls-crypt.key$|tls-auth /etc/openvpn/tls-crypt.key 0|' \
+           -e 's|^tls-auth /etc/openvpn/tls-crypt.key [01]$|tls-auth /etc/openvpn/tls-crypt.key 0|' "$conf"
+  done
+  python3 - "$keyhash" <<'PY'
+import glob, re, sys
+key = '\n'.join(l for l in open('/etc/openvpn/tls-crypt.key').read().splitlines()
+                if l.strip() and not l.lstrip().startswith('#'))
+block = '<tls-auth>\n' + key + '\n</tls-auth>\nkey-direction 1'
+paths = ['/etc/openvpn/client-template.ovpn'] + glob.glob('/etc/openvpn/clients/*.ovpn')
+for path in paths:
+    try:
+        s = open(path).read()
+    except OSError:
+        continue
+    if '<tls-crypt>' not in s and '<tls-auth>' not in s:
+        continue
+    s = re.sub(r'(?s)<tls-crypt>.*?</tls-crypt>', block, s)
+    s = re.sub(r'(?s)<tls-auth>.*?</tls-auth>\s*(?:key-direction [01]\s*)?', '', s)
+    s = s.rstrip() + '\n' + block + '\n'
+    open(path, 'w').write(s)
+PY
+  systemctl restart hometunnel-openvpn-tcp hometunnel-openvpn-udp 2>/dev/null || true
+  echo "OpenVPN tls-auth migration complete. TLS key SHA256: $keyhash"
+  echo "Re-import the regenerated <user>-app.ovpn in the app (Direct TCP 1194)."
 }
 proto_collect_ovpn() {
   local status hdr idx val cn rx tx old old_rx old_tx delta sum=0 cols line
@@ -725,8 +771,8 @@ proto_show_all() {
     echo "  Profiles    : /etc/openvpn/clients/$u-{udp,tcp,tunnelguard}.ovpn"
     echo "  Note        : Use the app profile below (embedded client cert + password, Direct TCP 1194). Use udp only for Direct UDP mode."
     [[ -f "/etc/openvpn/clients/$u-fastdns.ovpn" ]] && echo "  FastDNS     : /etc/openvpn/clients/$u-fastdns.ovpn (certificate-only)"
-    echo "  Certificate : CA, client cert/key and tls-crypt PEM certs are embedded inside the app profile; import the file directly."
-    echo "  TLS key     : $(proto_tls_crypt_hash | cut -c1-16)... (imported profile's <tls-crypt> must match)"
+    echo "  Certificate : CA, client cert/key and tls-auth PEM certs are embedded inside the app profile; import the file directly."
+    echo "  TLS key     : $(proto_tls_crypt_hash | cut -c1-16)... (imported profile's <tls-auth> must match)"
     local ovpn_profile="/etc/openvpn/clients/$u-app.ovpn"
     proto_ensure_app_profile "$u" || {
       ovpn_profile="/etc/openvpn/clients/$u-tcp.ovpn"
@@ -1518,7 +1564,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v50 (app OVPN remote + tls-crypt check)' ;;
+  version) echo 'HomeTunnel user-limits v51 (tls-auth app compatibility)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1603,6 +1649,7 @@ case "${1:-limits}" in
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -n1 || echo NO)"
     printf '  %-32s %s\n' 'ssh-backend (2222)' \
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/hometunnel-v6/sshd-backend.conf 2>/dev/null | tail -n1 || echo NO)" ;;
-  app-profile) proto_ensure_app_profile "${2:-}" && { echo "/etc/openvpn/clients/$2-app.ovpn"; echo "TLS key SHA256: $(proto_tls_crypt_hash)"; } || { echo 'No valid app profile (FastDNS cert and matching tls-crypt required).' >&2; exit 1; } ;;
-  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|reset-data USER|app-profile USER|banner|diag}" >&2; exit 1 ;;
+  app-profile) proto_ensure_app_profile "${2:-}" && { echo "/etc/openvpn/clients/$2-app.ovpn"; echo "TLS key SHA256: $(proto_tls_crypt_hash)"; } || { echo 'No valid app profile (FastDNS cert and matching tls-auth key required).' >&2; exit 1; } ;;
+  tls-auth-migrate) proto_migrate_tls_auth ;;
+  *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|reset-data USER|app-profile USER|tls-auth-migrate|banner|diag}" >&2; exit 1 ;;
 esac

@@ -59,9 +59,10 @@ auth-user-pass
 <ca>
 $(cat /etc/openvpn/easy-rsa/pki/ca.crt)
 </ca>
-<tls-crypt>
-$(cat /etc/openvpn/tls-crypt.key)
-</tls-crypt>
+<tls-auth>
+$(grep -v '^#' /etc/openvpn/tls-crypt.key)
+</tls-auth>
+key-direction 1
 EOF
     sed 's/^proto udp$/proto tcp-client/; s/ 1194$/ 1194/' "$clients/$name-udp.ovpn" > "$clients/$name-tcp.ovpn"
     cp "$clients/$name-tcp.ovpn" "$clients/$name-tunnelguard.ovpn"
