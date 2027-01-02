@@ -302,6 +302,19 @@ if [[ -f "$script_dir/user-limits.sh" ]]; then
   note 'Installing SSH user limits, live banner and limit daemons'
   bash "$script_dir/user-limits.sh" install
 fi
+# True per-user SSH banner on every port (Dropbear + OpenSSH), idempotent with
+# built-in self-test and rollback. Non-fatal so a version mismatch on a new
+# Ubuntu release never breaks the base installation.
+if [[ -f "$script_dir/patch-dropbear-per-user-banner.sh" ]]; then
+  note 'Patching Dropbear for per-user SSH banners'
+  bash "$script_dir/patch-dropbear-per-user-banner.sh" \
+    || note 'Dropbear per-user banner patch skipped; using shared banner'
+fi
+if [[ -f "$script_dir/setup-dynamic-ssh-banner-users.sh" ]]; then
+  note 'Configuring OpenSSH per-user SSH banners'
+  bash "$script_dir/setup-dynamic-ssh-banner-users.sh" \
+    || note 'OpenSSH per-user banner setup skipped; using shared banner'
+fi
 if [[ $cert_file == /etc/letsencrypt/live/* ]]; then
   systemctl enable --now certbot.timer
 fi
