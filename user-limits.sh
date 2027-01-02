@@ -352,14 +352,32 @@ proto_ovpn_status_file() {
   done
   return 0
 }
+proto_tls_crypt_hash() {
+  [[ -f /etc/openvpn/tls-crypt.key ]] && sha256sum /etc/openvpn/tls-crypt.key | awk '{print $1}'
+}
 proto_ensure_app_profile() {
   local u="$1" fd="/etc/openvpn/clients/$1-fastdns.ovpn" app="/etc/openvpn/clients/$1-app.ovpn"
+  local state="${PROTO_STATE_DIR:-/etc/hometunnel-v6}"
+  local domain="${V6_DOMAIN:-$(jq -r '.primaryDomain // empty' "$state/routes.json" 2>/dev/null || true)}"
+  [[ -n "$domain" ]] || domain="$(awk '/^remote /{print $2;exit}' /etc/openvpn/client-template.ovpn 2>/dev/null || true)"
   [[ -f "$fd" ]] || return 1
-  grep -q '^<cert>$' "$fd" && grep -q '^<key>$' "$fd" || return 1
-  sed -e 's/^proto udp$/proto tcp-client/' \
-      -e '/^remote-cert-tls server$/a auth-user-pass' \
-      -e '/^data-ciphers/a auth SHA256' \
-      "$fd" > "$app.new" || return 1
+  grep -q '^<cert>$' "$fd" && grep -q '^<key>$' "$fd" && grep -q '^<tls-crypt>$' "$fd" || return 1
+  local sed_args=(-e 's/^proto udp$/proto tcp-client/'
+                  -e "s|^remote .*|remote ${domain:-zivpn.homevpnpro.shop} 1194|"
+                  -e '/^remote-cert-tls server$/a auth-user-pass')
+  if grep -q '^auth ' "$fd"; then
+    sed_args+=(-e 's/^auth .*/auth SHA256/')
+  else
+    sed_args+=(-e '/^data-ciphers/a auth SHA256')
+  fi
+  sed "${sed_args[@]}" "$fd" > "$app.new" || { rm -f "$app.new"; return 1; }
+  local keyhash profilehash
+  keyhash="$(proto_tls_crypt_hash)"
+  profilehash="$(awk '/^<tls-crypt>/{f=1;next}/^<\/tls-crypt>/{f=0}f' "$app.new" | sha256sum | awk '{print $1}')"
+  if [[ -z "$keyhash" || "$keyhash" != "$profilehash" ]]; then
+    rm -f "$app.new"
+    return 1
+  fi
   chmod 600 "$app.new"
   mv -f "$app.new" "$app"
 }
@@ -708,6 +726,7 @@ proto_show_all() {
     echo "  Note        : Use the app profile below (embedded client cert + password, Direct TCP 1194). Use udp only for Direct UDP mode."
     [[ -f "/etc/openvpn/clients/$u-fastdns.ovpn" ]] && echo "  FastDNS     : /etc/openvpn/clients/$u-fastdns.ovpn (certificate-only)"
     echo "  Certificate : CA, client cert/key and tls-crypt PEM certs are embedded inside the app profile; import the file directly."
+    echo "  TLS key     : $(proto_tls_crypt_hash | cut -c1-16)... (imported profile's <tls-crypt> must match)"
     local ovpn_profile="/etc/openvpn/clients/$u-app.ovpn"
     proto_ensure_app_profile "$u" || {
       ovpn_profile="/etc/openvpn/clients/$u-tcp.ovpn"
@@ -1499,7 +1518,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v49 (app-compatible OVPN cert profile)' ;;
+  version) echo 'HomeTunnel user-limits v50 (app OVPN remote + tls-crypt check)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
@@ -1584,6 +1603,6 @@ case "${1:-limits}" in
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -n1 || echo NO)"
     printf '  %-32s %s\n' 'ssh-backend (2222)' \
       "$(grep -hE '^[[:space:]]*Banner[[:space:]]' /etc/hometunnel-v6/sshd-backend.conf 2>/dev/null | tail -n1 || echo NO)" ;;
-  app-profile) proto_ensure_app_profile "${2:-}" && echo "/etc/openvpn/clients/$2-app.ovpn" || { echo 'No registered client certificate for this user (FastDNS not installed?).' >&2; exit 1; } ;;
+  app-profile) proto_ensure_app_profile "${2:-}" && { echo "/etc/openvpn/clients/$2-app.ovpn"; echo "TLS key SHA256: $(proto_tls_crypt_hash)"; } || { echo 'No valid app profile (FastDNS cert and matching tls-crypt required).' >&2; exit 1; } ;;
   *) echo "Usage: $0 {version|install|limits|status|users|seed|clean-service-rows|purge-orphans|configure-banner|set-limits USER DEV GB SPEED|remove-user USER|sync USER|create-all USER DAYS|show-all USER|show-all-menu|set-cred USER PROTO PASS|remove-all USER|online USER|session-pids USER|refresh-sessions|proto-collect DELTA|proto-status USER|proto-locks|proto-devices USER MAX|proto-online USER|set-banner USER|reset-data USER|app-profile USER|banner|diag}" >&2; exit 1 ;;
 esac
