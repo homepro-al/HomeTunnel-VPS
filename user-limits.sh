@@ -370,9 +370,9 @@ proto_ensure_app_profile() {
                   -e "s|^remote .*|remote ${domain:-zivpn.homevpnpro.shop} 1194|"
                   -e '/^remote-cert-tls server$/a auth-user-pass')
   if grep -q '^auth ' "$fd"; then
-    sed_args+=(-e 's/^auth .*/auth SHA256/')
+    sed_args+=(-e 's/^auth .*/auth SHA1/')
   else
-    sed_args+=(-e '/^data-ciphers/a auth SHA256')
+    sed_args+=(-e '/^data-ciphers/a auth SHA1')
   fi
   sed "${sed_args[@]}" "$fd" > "$app.new" || { rm -f "$app.new"; return 1; }
   python3 - "$app.new" <<'PY' || { rm -f "$app.new"; return 1; }
@@ -404,6 +404,11 @@ proto_migrate_tls_auth() {
     [[ -f "$conf" ]] || continue
     sed -i -e 's|^tls-crypt /etc/openvpn/tls-crypt.key$|tls-auth /etc/openvpn/tls-crypt.key 0|' \
            -e 's|^tls-auth /etc/openvpn/tls-crypt.key [01]$|tls-auth /etc/openvpn/tls-crypt.key 0|' "$conf"
+    if grep -q '^auth ' "$conf"; then
+      sed -i 's/^auth .*/auth SHA1/' "$conf"
+    else
+      sed -i '/^tls-auth /a auth SHA1' "$conf"
+    fi
   done
   python3 - "$keyhash" <<'PY'
 import glob, re, sys
@@ -1564,7 +1569,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v51 (tls-auth app compatibility)' ;;
+  version) echo 'HomeTunnel user-limits v53 (tls-auth auth SHA1 app compatibility)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
