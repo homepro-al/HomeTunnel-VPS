@@ -368,69 +368,44 @@ proto_ensure_app_profile() {
   grep -q '^<cert>$' "$fd" && grep -q '^<key>$' "$fd" || return 1
   local sed_args=(-e 's/^proto udp$/proto tcp-client/'
                   -e "s|^remote .*|remote ${domain:-zivpn.homevpnpro.shop} 1194|"
-                  -e '/^remote-cert-tls server$/a auth-user-pass')
-  if grep -q '^auth ' "$fd"; then
-    sed_args+=(-e 's/^auth .*/auth SHA1/')
-  else
-    sed_args+=(-e '/^data-ciphers/a auth SHA1')
-  fi
+                  -e '/^remote-cert-tls server$/a auth-user-pass'
+                  -e '/^auth /d')
   sed "${sed_args[@]}" "$fd" > "$app.new" || { rm -f "$app.new"; return 1; }
   python3 - "$app.new" <<'PY' || { rm -f "$app.new"; return 1; }
 import re, sys
 path = sys.argv[1]
 profile = open(path).read()
-key = '\n'.join(l for l in open('/etc/openvpn/tls-crypt.key').read().splitlines()
-                if l.strip() and not l.lstrip().startswith('#'))
-block = '<tls-auth>\n' + key + '\n</tls-auth>\nkey-direction 1'
-profile = re.sub(r'(?s)<tls-crypt>.*?</tls-crypt>', block, profile)
-profile = re.sub(r'(?s)<tls-auth>.*?</tls-auth>\s*(?:key-direction [01]\s*)?', '', profile)
-profile = profile.rstrip() + '\n' + block + '\n'
-open(path, 'w').write(profile)
+profile = re.sub(r'(?s)<tls-crypt>.*?</tls-crypt>\s*', '', profile)
+profile = re.sub(r'(?s)<tls-auth>.*?</tls-auth>\s*', '', profile)
+profile = re.sub(r'^key-direction [01]\s*\n', '', profile, flags=re.M)
+open(path, 'w').write(profile.strip() + '\n')
 PY
-  local keyhash profilehash
-  keyhash="$(proto_tls_crypt_hash)"
-  profilehash="$(awk '/^<tls-auth>/{f=1;next}/^<\/tls-auth>/{f=0}f' "$app.new" | sed '/^[[:space:]]*$/d' | sha256sum | awk '{print $1}')"
-  if [[ -z "$keyhash" || "$keyhash" != "$profilehash" ]]; then
-    rm -f "$app.new"
-    return 1
-  fi
+  grep -q '^<tls-auth>' "$app.new" && { rm -f "$app.new"; return 1; }
   chmod 600 "$app.new"
   mv -f "$app.new" "$app"
 }
 proto_migrate_tls_auth() {
-  local keyhash conf f
-  keyhash="$(proto_tls_crypt_hash)" || { echo 'Missing /etc/openvpn/tls-crypt.key' >&2; return 1; }
+  local conf
   for conf in /etc/openvpn/server/hometunnel-tcp.conf /etc/openvpn/server/hometunnel-udp.conf; do
     [[ -f "$conf" ]] || continue
-    sed -i -e 's|^tls-crypt /etc/openvpn/tls-crypt.key$|tls-auth /etc/openvpn/tls-crypt.key 0|' \
-           -e 's|^tls-auth /etc/openvpn/tls-crypt.key [01]$|tls-auth /etc/openvpn/tls-crypt.key 0|' "$conf"
-    if grep -q '^auth ' "$conf"; then
-      sed -i 's/^auth .*/auth SHA1/' "$conf"
-    else
-      sed -i '/^tls-auth /a auth SHA1' "$conf"
-    fi
+    sed -i -e '/^tls-auth /d' -e '/^tls-crypt /d' -e '/^auth /d' "$conf"
   done
-  python3 - "$keyhash" <<'PY'
-import glob, re, sys
-key = '\n'.join(l for l in open('/etc/openvpn/tls-crypt.key').read().splitlines()
-                if l.strip() and not l.lstrip().startswith('#'))
-block = '<tls-auth>\n' + key + '\n</tls-auth>\nkey-direction 1'
-paths = ['/etc/openvpn/client-template.ovpn'] + glob.glob('/etc/openvpn/clients/*.ovpn')
-for path in paths:
-    try:
-        s = open(path).read()
-    except OSError:
+  python3 - <<'PY'
+import glob, re
+for path in ['/etc/openvpn/client-template.ovpn'] + glob.glob('/etc/openvpn/clients/*.ovpn'):
+    try: s = open(path).read()
+    except OSError: continue
+    if not any(k in s for k in ('<tls-auth>', '<tls-crypt>', 'key-direction')) and not re.search(r'^auth ', s, re.M):
         continue
-    if '<tls-crypt>' not in s and '<tls-auth>' not in s:
-        continue
-    s = re.sub(r'(?s)<tls-crypt>.*?</tls-crypt>', block, s)
-    s = re.sub(r'(?s)<tls-auth>.*?</tls-auth>\s*(?:key-direction [01]\s*)?', '', s)
-    s = s.rstrip() + '\n' + block + '\n'
+    s = re.sub(r'(?s)<tls-auth>.*?</tls-auth>\s*', '', s)
+    s = re.sub(r'(?s)<tls-crypt>.*?</tls-crypt>\s*', '', s)
+    s = re.sub(r'^key-direction [01]\s*\n', '', s, flags=re.M)
+    s = re.sub(r'^auth .*\n', '', s, flags=re.M)
     open(path, 'w').write(s)
 PY
   systemctl restart hometunnel-openvpn-tcp hometunnel-openvpn-udp 2>/dev/null || true
-  echo "OpenVPN tls-auth migration complete. TLS key SHA256: $keyhash"
-  echo "Re-import the regenerated <user>-app.ovpn in the app (Direct TCP 1194)."
+  echo 'OpenVPN static-key/digest removal complete.'
+  echo 'Re-import the regenerated <user>-app.ovpn in the app.'
 }
 proto_collect_ovpn() {
   local status hdr idx val cn rx tx old old_rx old_tx delta sum=0 cols line
@@ -989,7 +964,7 @@ print("%.1f|%.2f|%.1f|%.2f" % (u_mb, u_gb, t_gb, r_gb))' "$used_bytes" "$total_m
   local tmp_banner="/etc/issue.net.tmp.$$"
   cat > "$tmp_banner" << BANNER
 <font color="#00FFCC">================================</font><br>
-<font color="#FF9900"><b>★ PREMIUM SSH / VPN SERVER ★</b></font><br>
+<font color="#FF9900"><b>★ HomeTunnel Vpn / Premium Server ★</b></font><br>
 <font color="#00FFCC">================================</font><br>
 <font color="#333333"><b>Username      : </b></font><font color="#009900"><b>$u</b></font><br>
 <font color="#333333"><b>Device Limit  : </b></font><font color="#009900">$dev_limit Device(s)</font><br>
@@ -1001,6 +976,8 @@ print("%.1f|%.2f|%.1f|%.2f" % (u_mb, u_gb, t_gb, r_gb))' "$used_bytes" "$total_m
 <font color="#00FFCC">================================</font>
 BANNER
   chmod 644 "$tmp_banner"
+  # Per-user banner file (used by dedicated per-user Dropbear listeners)
+  cp -f "$tmp_banner" "/etc/issue.net.$u" 2>/dev/null || :
   if [[ -f /etc/issue.net ]] && cmp -s "$tmp_banner" /etc/issue.net; then
     rm -f "$tmp_banner"
     return 0
@@ -1022,17 +999,17 @@ seed_defaults() {
 }
 configure_banner() {
   [[ $EUID -eq 0 ]] || return 1
-  if ! grep -q 'PREMIUM SSH / VPN SERVER' /etc/issue.net 2>/dev/null; then
+  if ! grep -q 'HomeTunnel Vpn / Premium Server' /etc/issue.net 2>/dev/null; then
     cat > /etc/issue.net <<'DEFAULT'
 <font color="#00FFCC">================================</font><br>
-<font color="#FF9900"><b>★ PREMIUM SSH / VPN SERVER ★</b></font><br>
+<font color="#FF9900"><b>★ HomeTunnel Vpn / Premium Server ★</b></font><br>
 <font color="#00FFCC">================================</font>
 DEFAULT
   fi
   chmod 644 /etc/issue.net
   mkdir -p /etc/ssh/sshd_config.d
   local sshd_dropin=/etc/ssh/sshd_config.d/99-hometunnel-banner.conf
-  if [[ "$(cat "$sshd_dropin" 2>/dev/null)" != 'Banner /etc/issue.net' ]]; then
+  if ! grep -Eq '^[[:space:]]*Banner[[:space:]]+/etc/issue.net(\.[a-zA-Z0-9_-]+)?([[:space:]]|$)' "$sshd_dropin" 2>/dev/null; then
     printf 'Banner /etc/issue.net\n' > "$sshd_dropin"
     if systemctl is-active --quiet ssh 2>/dev/null; then
       sshd -t 2>/dev/null && systemctl reload ssh 2>/dev/null || :
@@ -1041,7 +1018,7 @@ DEFAULT
   # Dedicated loopback OpenSSH backend (127.0.0.1:2222) used when the capacity
   # fix is active: it loads its own sshd_config and ignores sshd_config.d.
   local backend_conf=/etc/hometunnel-v6/sshd-backend.conf
-  if [[ -f "$backend_conf" ]] && ! grep -Eq '^[[:space:]]*Banner[[:space:]]+/etc/issue.net([[:space:]]|$)' "$backend_conf"; then
+  if [[ -f "$backend_conf" ]] && ! grep -Eq '^[[:space:]]*Banner[[:space:]]+/etc/issue.net(\.[a-zA-Z0-9_-]+)?([[:space:]]|$)' "$backend_conf"; then
     sed -i -E '/^[[:space:]]*Banner[[:space:]]/d' "$backend_conf" || :
     printf '\nBanner /etc/issue.net\n' >> "$backend_conf"
     if /usr/sbin/sshd -t -f "$backend_conf" 2>/dev/null; then
@@ -1058,6 +1035,11 @@ DEFAULT
     main_exec="$(sed -nE '/^ExecStart=/{s/^ExecStart=//;p;q}' "$main_unit" 2>/dev/null)"
     [[ -n "$main_exec" ]] || continue
     dropin="/etc/systemd/system/${unit}.service.d/99-hometunnel-banner.conf"
+    if [[ "$main_exec" == *'-b /etc/issue.net.'* ]]; then
+      # Dedicated per-user listener: keep its own banner file untouched.
+      [[ -f "$dropin" ]] && { rm -f "$dropin"; systemctl daemon-reload; }
+      continue
+    fi
     if [[ "$main_exec" == *'-b /etc/issue.net'* ]]; then
       if [[ -f "$dropin" ]]; then
         rm -f "$dropin"
@@ -1242,8 +1224,8 @@ DAEMON
 )"
   write_daemon live-banner 'HomeTunnel SSH Live Dynamic Banner' "$(cat <<'DAEMON'
 set -uo pipefail
-banner_user_file=/tmp/.ht_banner_user
-cursor_file=/tmp/.ht_banner_cursor
+  banner_user_file=/tmp/.ht_banner_user
+  cursor_file=/tmp/.ht_banner_cursor
 auth_units=(-u dropbear -u hometunnel-v6-dropbear -u ssh -u hometunnel-v6-ssh-backend)
 have=' dropbear hometunnel-v6-dropbear ssh hometunnel-v6-ssh-backend '
 while IFS= read -r au; do
@@ -1254,9 +1236,9 @@ done < <(systemctl list-unit-files --type=service --no-legend 2>/dev/null \
   | awk '{print $1}' | grep -i 'dropbear' || true)
 last_user="$(awk -F: '$1 != "" && $1 !~ /^(root|ubuntu|hometunnel-)/ {print $1; exit}' /etc/ssh-limit/user_data_limits.db 2>/dev/null || true)"
 [[ -n "$last_user" ]] && printf '%s\n' "$last_user" > "$banner_user_file"
-last_banner_user=''; last_refresh=0
-while true; do
-  lines="$(journalctl "${auth_units[@]}" -n 60 --no-pager -o short-iso 2>/dev/null || true)"
+  last_banner_user=''; last_refresh=0
+  while true; do
+    lines="$(journalctl "${auth_units[@]}" -n 60 --no-pager -o short-iso 2>/dev/null || true)"
   prev="$(cat "$cursor_file" 2>/dev/null || true)"
   if [[ -z "$prev" ]]; then seen=1; else seen=0; fi
   pending=''; newest=''
@@ -1569,7 +1551,7 @@ purge_service_rows() {
 }
 
 case "${1:-limits}" in
-  version) echo 'HomeTunnel user-limits v53 (tls-auth auth SHA1 app compatibility)' ;;
+  version) echo 'HomeTunnel user-limits v55 (per-user SSH banner on all ports)' ;;
   install) install_daemons ;;
   limits|menu) limits_status_menu ;;
   status) users_full_status ;;
